@@ -69,7 +69,7 @@ def list_assigned_guards(
 def create_guard(
     guard_in: GuardCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(["supervisor", "admin"])),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
 ):
     existing = db.query(SecurityGuard).filter(SecurityGuard.guard_code == guard_in.guard_code).first()
     if existing:

@@ -161,6 +161,7 @@ export type Screen =
   | "workload"
   | "assignments"
   | "create-guard"
+  | "create-supervisor"
   | "audit"
   | "alerts"
   | "users"
@@ -3773,6 +3774,61 @@ function formatDuration(minutes: number) {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
+function formatElapsedSeconds(elapsedMs: number) {
+  const totalSec = Math.max(0, Math.floor(elapsedMs / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
+}
+
+function formatLoginClockTime(timestamp: number) {
+  return new Date(timestamp).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function buildLiveSessionWorklogEntry(
+  session: StoredSession | null | undefined,
+  nowMs: number,
+  targetDay: string,
+): typeof worklogEntries[number] | null {
+  if (!session || !session.role) return null;
+  const loginTs = session.timestamp || nowMs;
+  const durationMinutes = Math.max(1, Math.floor((nowMs - loginTs) / 60000));
+  const designationMap: Record<Role, WorklogDesignation> = {
+    security: "Security",
+    warden: "Hostel Warden",
+    staff: "Staff",
+    supervisor: "Campus Supervisor",
+    "access-supervisor": "Supervisor",
+    students: "Student Affair",
+    welfare: "Student Welfare",
+    admin: "Security",
+    cso: "CSO",
+    manager: "Institute Manager",
+  };
+  const meta = roleMeta[session.role];
+  const officerId =
+    meta?.guardNumber ||
+    meta?.supervisorNumber ||
+    `${session.role.slice(0, 3).toUpperCase()}-LIVE`;
+  return {
+    name: session.fullName || meta?.name || session.username,
+    officerId,
+    email: session.email || `${session.username}@srmtrichy.edu.in`,
+    designation: designationMap[session.role] || "Security",
+    institution: "Institution B",
+    entry: formatLoginClockTime(loginTs),
+    exit: "—",
+    durationMinutes,
+    day: "Today",
+    date: targetDay,
+  };
+}
+
 function OfficerDetailView({
   officer,
   allRows,
@@ -3824,10 +3880,12 @@ function OfficerDetailView({
             <div className="worklog-person">
               <strong>{item.day}</strong>
               <span>{translateDesignation(isTamil, item.designation)} · {item.institution}</span>
-              <small>{formatDuration(item.durationMinutes)} {tr("logged", "பதிவு")}</small>
+              <small>{formatDuration(item.durationMinutes)} {tr("used since login", "உள்நுழைந்ததிலிருந்து பயன்படுத்தியது")}</small>
             </div>
             <div className="worklog-times">
-              <div><span>{tr("Duration", "கால அளவு")}</span><strong>{formatDuration(item.durationMinutes)}</strong></div>
+              <div><span>{tr("Login", "உள்நுழைவு")}</span><strong>{item.entry}</strong></div>
+              <div><span>{tr("Logout", "வெளியேற்றம்")}</span><strong>{item.exit === "—" ? tr("Active", "செயலில்") : item.exit}</strong></div>
+              <div><span>{tr("Time used", "பயன்படுத்திய நேரம்")}</span><strong>{formatDuration(item.durationMinutes)}</strong></div>
             </div>
           </article>
         ))}
@@ -3879,6 +3937,7 @@ function SecurityWorklogTable({
             <th>{tr("S.No", "வ.எண்")}</th>
             <th>{tr("Name", "பெயர்")}</th>
             <th>{tr("Designation", "பதவி")}</th>
+            <th>{tr("Time used since login", "உள்நுழைந்ததிலிருந்து நேரம்")}</th>
             <th>{tr("Scans", "ஸ்கேன்கள்")}</th>
             <th>{tr("Authorized", "அங்கீகரிக்கப்பட்டவை")}</th>
             <th>{tr("Unauthorized", "அனுமதியற்றவை")}</th>
@@ -3899,6 +3958,15 @@ function SecurityWorklogTable({
                   <span className={`designation-badge designation-${item.designation.toLowerCase().replace(" ", "-")}`}>
                     {translateDesignation(isTamil, item.designation)}
                   </span>
+                </td>
+                <td>
+                  <div className="worklog-usage-cell">
+                    <strong>{formatDuration(item.durationMinutes)}</strong>
+                    <small>
+                      {tr("Since", "தொடக்கம்")} {item.entry}
+                      {item.exit === "—" ? ` · ${tr("Active", "செயலில்")}` : `–${item.exit}`}
+                    </small>
+                  </div>
                 </td>
                 <td><strong>{officerScans.length}</strong></td>
                 <td>
@@ -4168,7 +4236,9 @@ function Assignments({
     <TopBar title={tr("Security assignments", "பாதுகாப்பு ஒதுக்கீடுகள்")} subtitle={tr("Institution B · 5 blocks", "நிறுவனம் B · 5 தொகுதிகள்")} back={() => go("home")} />
     <div className="page-content">
       <div className="assignment-list">{guards.map((guard, index) => <section key={guard[0]}><div className="block-icon"><Building2 size={20} /></div><div><span>{guard[0]}</span><strong>{guard[1]}</strong><small>{guard[2]} · {tr("On duty", "பணியில்")}</small></div><button onClick={() => toggleReassignment(index)}>{editing === index ? tr("Cancel", "ரத்து செய்") : tr("Reassign", "மறு ஒதுக்கீடு")}</button>{editing === index && <div className="reassign-panel"><Field label={tr("Available security officer", "கிடைக்கும் பாதுகாப்பு அதிகாரி")}><select value={selectedOfficer} onChange={e => setSelectedOfficer(e.target.value)}><option>Vikram Das</option><option>Sarah John</option><option>Ravi Menon</option></select></Field><div className="two-fields"><label className="field"><span>{tr("Start Time", "தொடக்க நேரம்")}</span><input type="time" value={startTime} onChange={event => setStartTime(event.target.value)} /></label><label className="field"><span>{tr("End Time", "முடிவு நேரம்")}</span><input type="time" value={endTime} onChange={event => setEndTime(event.target.value)} /></label></div><label className="field"><span>{tr("Comment / Reason for Edit", "மாற்றத்திற்கான கருத்து / காரணம்")} <b>*</b></span><VoiceCommentField fieldId={`reassign-reason-${index}`} rows={2} value={reassignReason} onChangeValue={val => { setReassignReason(val); if (val.trim()) setReasonError(""); }} placeholder={tr("Enter reason for security reassignment...", "பாதுகாப்பு மறு ஒதுக்கீட்டுக்கான காரணத்தை உள்ளிடவும்...")} />{reasonError && <small className="field-error">{reasonError}</small>}</label><Button onClick={() => reassign(index)}>{tr("Confirm reassignment", "மறு ஒதுக்கீட்டை உறுதி செய்")}</Button></div>}</section>)}</div>
-      <Button variant="secondary" onClick={() => go("create-guard")} icon={<UserPlus size={17} />}>{tr("Create new security account", "புதிய பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
+      {editorRole === "CSO" && (
+        <Button variant="secondary" onClick={() => go("create-guard")} icon={<UserPlus size={17} />}>{tr("Create new security account", "புதிய பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
+      )}
     </div>
   </>;
 }
@@ -4176,28 +4246,52 @@ function Assignments({
 function CreateGuard({
   go,
   onAddAuditLog,
-  editorName = "Meera Nair",
-  editorRole = "Campus Supervisor",
+  editorName = "Rohan Mehta",
+  editorRole = "CSO",
+  accountType = "security",
+  backScreen = "home",
 }: {
   go: (screen: Screen) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
+  accountType?: "security" | "supervisor";
+  backScreen?: Screen;
 }) {
   const { isTamil, tr } = useLanguage();
+  const isSupervisor = accountType === "supervisor";
   const [created, setCreated] = useState(false);
-  const [guardName, setGuardName] = useState("Vikram Das");
-  const [guardId, setGuardId] = useState("GRD-B-1086");
-  const [assignedPost, setAssignedPost] = useState("Block A · Relief duty");
+  const [guardName, setGuardName] = useState(isSupervisor ? "Sanjay Kumar" : "Vikram Das");
+  const [guardId, setGuardId] = useState(isSupervisor ? "SUP-B-1086" : "GRD-B-1086");
+  const [assignedPost, setAssignedPost] = useState(isSupervisor ? "Main Gate & Perimeter" : "Block A · Relief duty");
   const [shiftStart, setShiftStart] = useState("08:00");
   const [shiftEnd, setShiftEnd] = useState("16:00");
-  const [supervisorNotes, setSupervisorNotes] = useState("Relief coverage for Block A.");
+  const [supervisorNotes, setSupervisorNotes] = useState(
+    isSupervisor ? "Campus supervisor onboarding and block coverage." : "Relief coverage for Block A.",
+  );
+
+  const postOptions = isSupervisor
+    ? [
+        "Main Gate & Perimeter",
+        "Block A & Academic",
+        "Block B & Labs",
+        "Library & Hostel Blocks",
+        "Institution B Campus",
+      ]
+    : [
+        "Block A · Relief duty",
+        "Main Gate · Relief duty",
+        "Block B · Relief duty",
+        "Library Block · Relief duty",
+        "Hostel Gate · Relief duty",
+      ];
+
   const handleCreateGuard = (event: FormEvent) => {
     event.preventDefault();
     if (onAddAuditLog) {
       const now = new Date();
       onAddAuditLog({
-        id: `AUD-GRD-${Date.now()}`,
+        id: `AUD-${isSupervisor ? "SUP" : "GRD"}-${Date.now()}`,
         timestamp: now.toISOString().replace("T", " ").slice(0, 19),
         dateTime: now.toISOString(),
         editedBy: editorName,
@@ -4205,12 +4299,19 @@ function CreateGuard({
         action: "User Created",
         institution: "Institution B",
         block: assignedPost,
-        actionDetails: `Created security account ${guardName} (${guardId}) at ${assignedPost}`,
-        comments: supervisorNotes.trim() || "New security account onboarding and shift allocation.",
+        actionDetails: isSupervisor
+          ? `Created supervisor account ${guardName} (${guardId}) for ${assignedPost}`
+          : `Created security account ${guardName} (${guardId}) at ${assignedPost}`,
+        comments:
+          supervisorNotes.trim() ||
+          (isSupervisor
+            ? "New campus supervisor account onboarding and scope assignment."
+            : "New security account onboarding and shift allocation."),
         changes: [
           { field: "Full Name", oldVal: "(New Account)", newVal: guardName },
+          { field: "Role", oldVal: "(New Account)", newVal: isSupervisor ? "Campus Supervisor" : "Security" },
           { field: "Employee ID", oldVal: "(New Account)", newVal: guardId },
-          { field: "Assigned Post", oldVal: "(New Account)", newVal: assignedPost },
+          { field: isSupervisor ? "Assigned Scope" : "Assigned Post", oldVal: "(New Account)", newVal: assignedPost },
           { field: "Shift", oldVal: "(New Account)", newVal: `${shiftStart}–${shiftEnd}` },
         ],
       });
@@ -4220,27 +4321,51 @@ function CreateGuard({
   };
   if (created) return <div className="success-page">
     <div className="success-symbol"><UserCheck size={38} /></div>
-    <Status tone="green">{tr("SECURITY ACCOUNT CREATED", "பாதுகாப்பு கணக்கு உருவாக்கப்பட்டது")}</Status>
-    <h1>{tr("Security user added", "பாதுகாப்புப் பயனர் சேர்க்கப்பட்டார்")}</h1>
-    <p>{tr(`${guardName} can now sign in. The duty assignment has been added to the audit logs.`, `${guardName} இப்போது உள்நுழையலாம். பணி ஒதுக்கீடு தணிக்கைப் பதிவில் சேர்க்கப்பட்டது.`)}</p>
+    <Status tone="green">
+      {isSupervisor
+        ? tr("SUPERVISOR ACCOUNT CREATED", "மேற்பார்வையாளர் கணக்கு உருவாக்கப்பட்டது")
+        : tr("SECURITY ACCOUNT CREATED", "பாதுகாப்பு கணக்கு உருவாக்கப்பட்டது")}
+    </Status>
+    <h1>
+      {isSupervisor
+        ? tr("Supervisor user added", "மேற்பார்வையாளர் பயனர் சேர்க்கப்பட்டார்")
+        : tr("Security user added", "பாதுகாப்புப் பயனர் சேர்க்கப்பட்டார்")}
+    </h1>
+    <p>
+      {isSupervisor
+        ? tr(`${guardName} can now sign in as Campus Supervisor. The assignment has been added to the audit logs.`, `${guardName} இப்போது வளாக மேற்பார்வையாளராக உள்நுழையலாம். ஒதுக்கீடு தணிக்கைப் பதிவில் சேர்க்கப்பட்டது.`)
+        : tr(`${guardName} can now sign in. The duty assignment has been added to the audit logs.`, `${guardName} இப்போது உள்நுழையலாம். பணி ஒதுக்கீடு தணிக்கைப் பதிவில் சேர்க்கப்பட்டது.`)}
+    </p>
     <section className="success-receipt">
-      <div><span>{tr("Security officer", "பாதுகாப்பு அதிகாரி")}</span><strong>{guardName}</strong></div>
-      <div><span>{tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")}</span><strong>{guardId}</strong></div>
-      <div><span>{tr("Assigned post", "ஒதுக்கப்பட்ட பணி")}</span><strong>{assignedPost}</strong></div>
+      <div><span>{isSupervisor ? tr("Campus Supervisor", "வளாக மேற்பார்வையாளர்") : tr("Security officer", "பாதுகாப்பு அதிகாரி")}</span><strong>{guardName}</strong></div>
+      <div><span>{isSupervisor ? tr("Supervisor employee ID", "மேற்பார்வையாளர் பணியாளர் எண்") : tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")}</span><strong>{guardId}</strong></div>
+      <div><span>{isSupervisor ? tr("Assigned scope", "ஒதுக்கப்பட்ட வரம்பு") : tr("Assigned post", "ஒதுக்கப்பட்ட பணி")}</span><strong>{assignedPost}</strong></div>
       <div><span>{tr("Shift", "ஷிப்ட்")}</span><strong>{shiftStart}–{shiftEnd}</strong></div>
     </section>
-    <Button onClick={() => go("assignments")}>{tr("Return to security assignments", "பாதுகாப்பு ஒதுக்கீடுகளுக்குத் திரும்பு")}</Button>
-    <Button variant="secondary" onClick={() => setCreated(false)}>{tr("Create another security user", "மற்றொரு பாதுகாப்பு பயனரை உருவாக்கு")}</Button>
+    <Button onClick={() => go(backScreen)}>
+      {backScreen === "home"
+        ? tr("Return to CSO portal", "CSO தளத்திற்குத் திரும்பு")
+        : tr("Return to security assignments", "பாதுகாப்பு ஒதுக்கீடுகளுக்குத் திரும்பு")}
+    </Button>
+    <Button variant="secondary" onClick={() => setCreated(false)}>
+      {isSupervisor
+        ? tr("Create another supervisor", "மற்றொரு மேற்பார்வையாளரை உருவாக்கு")
+        : tr("Create another security user", "மற்றொரு பாதுகாப்பு பயனரை உருவாக்கு")}
+    </Button>
   </div>;
 
   return <>
-    <TopBar title={tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")} subtitle={tr("Institution B · Campus Supervisor action", "நிறுவனம் B · வளாக மேற்பார்வையாளர் செயல்")} back={() => go("assignments")} />
+    <TopBar
+      title={isSupervisor ? tr("Create supervisor account", "மேற்பார்வையாளர் கணக்கை உருவாக்கு") : tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")}
+      subtitle={tr(`Institution B · ${editorRole} action`, `நிறுவனம் B · ${editorRole} செயல்`)}
+      back={() => go(backScreen)}
+    />
     <form className="page-content form-page" onSubmit={handleCreateGuard}>
-      <div className="form-section-title"><span>1</span><div><strong>{tr("Security identity", "பாதுகாப்பு அடையாளம்")}</strong></div></div>
+      <div className="form-section-title"><span>1</span><div><strong>{isSupervisor ? tr("Supervisor identity", "மேற்பார்வையாளர் அடையாளம்") : tr("Security identity", "பாதுகாப்பு அடையாளம்")}</strong></div></div>
       <div className="form-stack guard-form">
         <label className="field"><span>{tr("Full name", "முழுப் பெயர்")} <b>*</b></span><input required placeholder={tr("Enter the officer's legal name", "அதிகாரியின் முழுப் பெயரை உள்ளிடவும்")} value={guardName} onChange={e => setGuardName(e.target.value)} /></label>
-        <label className="field"><span>{tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")} <b>*</b></span><input required placeholder="e.g. GRD-B-1086" value={guardId} onChange={e => setGuardId(e.target.value)} /></label>
-        <label className="field"><span>{tr("Employment type", "வேலை வகை")} <b>*</b></span><select required defaultValue="Full-time"><option value="Full-time">{translateEmploymentType(isTamil, "Full-time")}</option><option value="Contract">{translateEmploymentType(isTamil, "Contract")}</option><option value="Relief security">{translateEmploymentType(isTamil, "Relief security")}</option></select></label>
+        <label className="field"><span>{isSupervisor ? tr("Supervisor employee ID", "மேற்பார்வையாளர் பணியாளர் எண்") : tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")} <b>*</b></span><input required placeholder={isSupervisor ? "e.g. SUP-B-1086" : "e.g. GRD-B-1086"} value={guardId} onChange={e => setGuardId(e.target.value)} /></label>
+        <label className="field"><span>{tr("Employment type", "வேலை வகை")} <b>*</b></span><select required defaultValue="Full-time"><option value="Full-time">{translateEmploymentType(isTamil, "Full-time")}</option><option value="Contract">{translateEmploymentType(isTamil, "Contract")}</option>{!isSupervisor && <option value="Relief security">{translateEmploymentType(isTamil, "Relief security")}</option>}</select></label>
         <label className="field"><span>{tr("Date of joining", "சேர்ந்த தேதி")} <b>*</b></span><input required type="date" defaultValue="2025-06-16" /></label>
       </div>
       <div className="form-section-title"><span>2</span><div><strong>{tr("Contact and sign-in", "தொடர்பு & உள்நுழைவு")}</strong></div></div>
@@ -4249,18 +4374,18 @@ function CreateGuard({
         <label className="field"><span>{tr("Work email", "பணி மின்னஞ்சல்")} <small>({tr("optional", "விருப்பம்")})</small></span><input type="email" placeholder="name@institution.edu" /></label>
         <label className="field"><span>{tr("Emergency contact", "அவசர தொடர்பு")} <b>*</b></span><input required type="tel" placeholder={tr("Enter emergency contact number", "அவசர தொடர்பு எண்ணை உள்ளிடவும்")} defaultValue="9876501234" /></label>
       </div>
-      <div className="form-section-title"><span>3</span><div><strong>{tr("Duty assignment", "பணி ஒதுக்கீடு")}</strong></div></div>
+      <div className="form-section-title"><span>3</span><div><strong>{isSupervisor ? tr("Supervisor scope & shift", "மேற்பார்வையாளர் வரம்பு & ஷிப்ட்") : tr("Duty assignment", "பணி ஒதுக்கீடு")}</strong></div></div>
       <div className="form-stack guard-form">
         <label className="field"><span>{tr("Institution", "நிறுவனம்")} <b>*</b></span><input required value="Institution B" readOnly /></label>
-        <label className="field"><span>{tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")} <b>*</b></span><select required value={assignedPost} onChange={e => setAssignedPost(e.target.value)}><option>Block A · Relief duty</option><option>Main Gate · Relief duty</option><option>Block B · Relief duty</option><option>Library Block · Relief duty</option><option>Hostel Gate · Relief duty</option></select></label>
+        <label className="field"><span>{isSupervisor ? tr("Assigned campus / block", "ஒதுக்கப்பட்ட வளாகம் / தொகுதி") : tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")} <b>*</b></span><select required value={assignedPost} onChange={e => setAssignedPost(e.target.value)}>{postOptions.map(opt => <option key={opt}>{opt}</option>)}</select></label>
         <div className="two-fields">
           <label className="field"><span>{tr("Shift starts", "ஷிப்ட் தொடக்கம்")} <b>*</b></span><input required type="time" value={shiftStart} onChange={e => setShiftStart(e.target.value)} /></label>
           <label className="field"><span>{tr("Shift ends", "ஷிப்ட் முடிவு")} <b>*</b></span><input required type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></label>
         </div>
-        <label className="field"><span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span><VoiceCommentField fieldId="create-guard-comments" rows={3} placeholder={tr("Optional onboarding or assignment notes", "விருப்ப பணி ஒதுக்கீட்டு குறிப்புகள்")} value={supervisorNotes} onChangeValue={setSupervisorNotes} /></label>
+        <label className="field"><span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span><VoiceCommentField fieldId={`create-${accountType}-comments`} rows={3} placeholder={tr("Optional onboarding or assignment notes", "விருப்ப பணி ஒதுக்கீட்டு குறிப்புகள்")} value={supervisorNotes} onChangeValue={setSupervisorNotes} /></label>
       </div>
       <label className="confirmation-check"><input required type="checkbox" defaultChecked /><span>{tr("I confirm that the employment details and initial duty assignment are correct.", "பணி விவரங்கள் மற்றும் ஆரம்பப் பணி ஒதுக்கீடு சரியானவை என உறுதிப்படுத்துகிறேன்.")} <b>*</b></span></label>
-      <Button type="submit" icon={<UserPlus size={17} />}>{tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
+      <Button type="submit" icon={<UserPlus size={17} />}>{isSupervisor ? tr("Create supervisor account", "மேற்பார்வையாளர் கணக்கை உருவாக்கு") : tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
     </form>
   </>;
 }
@@ -5763,7 +5888,9 @@ function OversightHome({ role, go }: { role: "cso" | "manager"; go: (screen: Scr
         {cso && <button onClick={() => go("audit")}><span><FileClock size={21} /></span><div><strong>Audit records</strong></div><ChevronRight size={18} /></button>}
         {cso && <button onClick={() => go("campus-entries")}><span><DoorOpen size={21} /></span><div><strong>Institution entry logs</strong></div><ChevronRight size={18} /></button>}
         {cso && <button onClick={() => go("login-logs")}><span><FileClock size={21} /></span><div><strong>Worklog</strong></div><ChevronRight size={18} /></button>}
-        <button onClick={() => go("add-student")}><span className="amber-icon"><UserPlus size={21} /></span><div><strong>Add new student</strong><small>Manual entry with photo & face model training</small></div><ChevronRight size={18} /></button>
+        {cso && <button onClick={() => go("create-guard")}><span><UserPlus size={21} /></span><div><strong>Create new security account</strong><small>Provision security officer account & shift</small></div><ChevronRight size={18} /></button>}
+        {cso && <button onClick={() => go("create-supervisor")}><span><UserCheck size={21} /></span><div><strong>Create new supervisor</strong><small>Provision campus supervisor account & scope</small></div><ChevronRight size={18} /></button>}
+        {!cso && <button onClick={() => go("add-student")}><span className="amber-icon"><UserPlus size={21} /></span><div><strong>Add new student</strong><small>Manual entry with photo & face model training</small></div><ChevronRight size={18} /></button>}
         <button onClick={() => go("manager-students")}><span><Users size={21} /></span><div><strong>Manage institution students</strong><small>View & edit student details</small></div><ChevronRight size={18} /></button>
         {!cso && <button onClick={() => go("institution-users")}><span><UserCog size={21} /></span><div><strong>Institution users</strong><small>Manage officers & staff</small></div><ChevronRight size={18} /></button>}
         {!cso && <button onClick={() => go("campus-entries")}><span><DoorOpen size={21} /></span><div><strong>Institution entry logs</strong></div><ChevronRight size={18} /></button>}
@@ -5870,11 +5997,6 @@ function AdminHome({ go }: { go: (screen: Screen) => void }) {
           <div><strong>Manage portal users</strong><small>User accounts by institution</small></div>
           <ChevronRight size={18} />
         </button>
-        <button onClick={() => go("admin-securities")}>
-          <span><Shield size={21} /></span>
-          <div><strong>Campus securities & guards</strong><small>View personnel by institution & gate</small></div>
-          <ChevronRight size={18} />
-        </button>
         <button onClick={() => go("admin-audit-logs")}>
           <span><History size={21} /></span>
           <div><strong>Audit logs history</strong><small>Table view with tap-to-inspect details</small></div>
@@ -5883,11 +6005,6 @@ function AdminHome({ go }: { go: (screen: Screen) => void }) {
         <button onClick={() => go("admin-access-settings")}>
           <span><SlidersHorizontal size={21} /></span>
           <div><strong>Field visibility & manager access</strong><small>Customize log fields & manager edit permissions</small></div>
-          <ChevronRight size={18} />
-        </button>
-        <button onClick={() => go("assign-supervisor")}>
-          <span><UserCheck size={21} /></span>
-          <div><strong>Assign Campus Supervisor</strong></div>
           <ChevronRight size={18} />
         </button>
         <button onClick={() => go("login-logs")}>
@@ -6029,18 +6146,43 @@ function UserAdministration({
 
 // (worklogEntries & formatDuration hoisted above Audit for reuse)
 
-function Worklog({ go, scope = "admin" }: { go: (screen: Screen) => void; scope?: "admin" | "student-affairs" | "security-oversight" }) {
+function Worklog({
+  go,
+  scope = "admin",
+  session,
+}: {
+  go: (screen: Screen) => void;
+  scope?: "admin" | "student-affairs" | "security-oversight";
+  session?: StoredSession | null;
+}) {
   const studentAffairsScope = scope === "student-affairs";
   const securityOversightScope = scope === "security-oversight";
   const [roleFilter, setRoleFilter] = useState("All designations");
   const [institutionFilter, setInstitutionFilter] = useState("All institutions");
   const [fromDate, setFromDate] = useState("2025-06-16");
-  const [toDate, setToDate] = useState("2025-06-16");
+  const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedOfficerName, setSelectedOfficerName] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const accessibleEntries = worklogEntries.filter(item =>
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const todayIso = new Date(nowMs).toISOString().slice(0, 10);
+  const liveEntry = buildLiveSessionWorklogEntry(session, nowMs, todayIso);
+  const combinedEntries = liveEntry
+    ? [
+        liveEntry,
+        ...worklogEntries.filter(
+          item => !(item.name === liveEntry.name && item.date === liveEntry.date),
+        ),
+      ]
+    : worklogEntries;
+
+  const accessibleEntries = combinedEntries.filter(item =>
     securityOversightScope
-      ? item.institution === "Institution B" && ["Campus Supervisor", "Hostel Warden", "Staff", "Security"].includes(item.designation)
+      ? item.institution === "Institution B" && ["Campus Supervisor", "Hostel Warden", "Staff", "Security", "CSO"].includes(item.designation)
       : studentAffairsScope
       ? ["Campus Supervisor", "Security"].includes(item.designation)
       : adminPortalDesignations.includes(item.designation as typeof adminPortalDesignations[number])
@@ -6079,6 +6221,10 @@ function Worklog({ go, scope = "admin" }: { go: (screen: Screen) => void; scope?
     );
   }
 
+  const loginTs = session?.timestamp || nowMs;
+  const elapsedMs = Math.max(0, nowMs - loginTs);
+  const activeRoleLabel = session?.role ? roleMeta[session.role]?.label : "Portal User";
+
   return (
     <>
       <TopBar
@@ -6087,6 +6233,18 @@ function Worklog({ go, scope = "admin" }: { go: (screen: Screen) => void; scope?
         back={() => go("home")}
       />
       <div className="page-content">
+        {session && (
+          <section className="worklog-active-session" aria-label="Current login session duration">
+            <div>
+              <span>ACTIVE SESSION · TIME USED SINCE LOGIN</span>
+              <strong>{formatElapsedSeconds(elapsedMs)}</strong>
+              <small>
+                {session.fullName} ({activeRoleLabel}) · Logged in at {formatLoginClockTime(loginTs)}
+              </small>
+            </div>
+            <Status tone="green">Active</Status>
+          </section>
+        )}
         {scope === "admin" && (
           <section className="day-tiles" aria-label="Today's activity">
             <div className="day-tiles-head"><strong>Today</strong><span>16 Jun 2025</span></div>
@@ -6114,6 +6272,7 @@ function Worklog({ go, scope = "admin" }: { go: (screen: Screen) => void; scope?
                 {securityOversightScope ? (
                   <>
                     <option>Campus Supervisor</option>
+                    <option>CSO</option>
                     <option>Hostel Warden</option>
                     <option>Staff</option>
                     <option>Security</option>
@@ -8432,7 +8591,10 @@ export default function App() {
   let content: ReactNode;
   if (screen === "login") content = <Login enter={enter} go={go} />;
   else if (screen === "forgot") content = <ForgotPassword go={go} />;
-  else if (["users", "assign-supervisor"].includes(screen) && role !== "admin") content = <AccessDenied role={role} go={go} />;
+  else if (screen === "users" && role !== "admin") content = <AccessDenied role={role} go={go} />;
+  else if (["assign-supervisor", "admin-securities"].includes(screen)) content = <AccessDenied role={role} go={go} />;
+  else if (["create-guard", "create-supervisor"].includes(screen) && role !== "cso") content = <AccessDenied role={role} go={go} />;
+  else if (screen === "add-student" && role === "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "login-logs" && role !== "admin" && role !== "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "profile") content = <Profile role={role} session={session} back={back} onLogout={() => { void handleLogout(); }} />;
   else if (screen === "alerts") content = <Alerts role={role} go={go} back={back} reviews={reviews} updateReview={updateReview} logs={logs} deleteLog={deleteLog} onAddAuditLog={addAuditLog} />;
@@ -8465,7 +8627,6 @@ export default function App() {
     else if (screen === "unauthorised") content = <UnauthorizedForm role="supervisor" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="supervisor" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.supervisor.name} editorRole="Campus Supervisor" />;
-    else if (screen === "create-guard") content = <CreateGuard go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.supervisor.name} editorRole="Campus Supervisor" />;
     else if (screen === "audit" || screen === "logs") content = <Audit go={go} reviews={reviews} logs={logs} />;
     else content = <SupervisorHome go={go} reviews={reviews} logs={logs} />;
   } else if (role === "cso") {
@@ -8475,12 +8636,12 @@ export default function App() {
     else if (screen === "unauthorised") content = <UnauthorizedForm role="cso" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="cso" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
-    else if (screen === "create-guard") content = <CreateGuard go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
+    else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
+    else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
     else if (screen === "audit" || screen === "logs") content = <Audit go={go} reviews={reviews} scope="cso" logs={logs} />;
     else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} scope="institution" logs={logs} />;
-    else if (screen === "login-logs") content = <Worklog go={go} scope="security-oversight" />;
+    else if (screen === "login-logs") content = <Worklog go={go} scope="security-oversight" session={session} />;
     else if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} permissions={managerEditPermissions} editorName={roleMeta.cso.name} editorRole="CSO" />;
-    else if (screen === "add-student") content = <ManualAddStudent go={go} onAddStudent={handleAddStudent} editorName={roleMeta.cso.name} editorRole="CSO" />;
     else content = <OversightHome role="cso" go={go} />;
   } else if (role === "welfare") {
     if (screen === "welfare-logs") content = <WelfareBlockLogs reviews={reviews} />;
@@ -8525,16 +8686,14 @@ export default function App() {
   } else if (role === "admin") {
     if (screen === "users") content = <UserAdministration go={go} onAddAuditLog={addAuditLog} />;
     else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} fieldVisibility={adminLogFieldVisibility} logs={logs} />;
-    else if (screen === "login-logs") content = <Worklog go={go} />;
-    else if (screen === "assign-supervisor") content = <AssignSupervisor go={go} onAddAuditLog={addAuditLog} />;
+    else if (screen === "login-logs") content = <Worklog go={go} session={session} />;
     else if (screen === "admin-bulk-students") content = <AdminBulkStudentImport go={go} onBulkImport={handleBulkImportStudents} />;
     else if (screen === "admin-audit-logs") content = <AuditLogsTable go={go} auditLogs={auditLogs} scope="admin" />;
     else if (screen === "admin-access-settings") content = <AdminAccessSettings go={go} fieldVisibility={adminLogFieldVisibility} onSaveFieldVisibility={handleSaveFieldVisibility} permissions={managerEditPermissions} onSavePermissions={handleSaveManagerPermissions} />;
-    else if (screen === "admin-securities") content = <AdminSecuritiesDirectory go={go} />;
     else content = <AdminHome go={go} />;
   } else {
     if (screen === "logs") content = <Logs role="students" reviews={reviews} logs={logs} />;
-    else if (screen === "workload") content = <Worklog go={go} scope="student-affairs" />;
+    else if (screen === "workload") content = <Worklog go={go} scope="student-affairs" session={session} />;
     else content = <StudentAffairsHome go={go} />;
   }
 

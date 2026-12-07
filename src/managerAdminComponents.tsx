@@ -869,6 +869,7 @@ export function ManagerStudentDirectory({
   editorName = "Priya Raman",
   editorRole = "Institute Manager",
   onAddAuditLog,
+  allowAddStudent,
 }: {
   go: (screen: Screen) => void;
   students: StudentMatch[];
@@ -877,7 +878,9 @@ export function ManagerStudentDirectory({
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
   onAddAuditLog?: (log: AuditLogItem) => void;
+  allowAddStudent?: boolean;
 }) {
+  const canAddStudent = allowAddStudent ?? editorRole !== "CSO";
   const [query, setQuery] = useState("");
   const [deptFilter, setDeptFilter] = useState("All");
   const [yearFilter, setYearFilter] = useState("All");
@@ -1167,9 +1170,11 @@ export function ManagerStudentDirectory({
           >
             <Send size={18} />
           </button>
-          <button className="icon-btn primary" onClick={() => go("add-student")} title="Add Student">
-            <Plus size={18} />
-          </button>
+          {canAddStudent && (
+            <button className="icon-btn primary" onClick={() => go("add-student")} title="Add Student">
+              <Plus size={18} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -1320,9 +1325,11 @@ export function ManagerStudentDirectory({
               </span>
             )}
           </span>
-          <button className="text-action" onClick={() => go("add-student")} style={{ fontSize: "12px", fontWeight: "600" }}>
-            <Plus size={14} /> Add new student
-          </button>
+          {canAddStudent && (
+            <button className="text-action" onClick={() => go("add-student")} style={{ fontSize: "12px", fontWeight: "600" }}>
+              <Plus size={14} /> Add new student
+            </button>
+          )}
         </div>
 
         {/* STRUCTURED RESPONSIVE STUDENTS TABLE */}
@@ -2702,14 +2709,23 @@ export function AuditLogsTable({
     );
   };
 
+  const isManagersInstitutionLog = (inst: string) => {
+    const lower = (inst || "").trim().toLowerCase();
+    return lower.includes("trichy") || lower === "institution b" || lower.startsWith("institution b ");
+  };
+
   const filteredLogs = auditLogs.filter(log => {
     const dt = formatAuditDateParts(log.timestamp, log.dateTime);
     const text = `${dt.full} ${log.editedBy} ${log.editorRole} ${log.action} ${log.institution} ${log.actionDetails} ${log.comments}`.toLowerCase();
     const matchQuery = !query || text.includes(query.toLowerCase());
     const matchAction = actionFilter === "All Actions" || log.action === actionFilter;
     const matchInst =
-      institutionFilter === "All institutions" ||
-      log.institution.toLowerCase().includes(institutionFilter.toLowerCase());
+      scope === "institution"
+        ? isManagersInstitutionLog(log.institution)
+        : institutionFilter === "All institutions" ||
+          (institutionFilter === "Institution B"
+            ? isManagersInstitutionLog(log.institution)
+            : log.institution.toLowerCase().includes(institutionFilter.toLowerCase()));
     return matchQuery && matchAction && matchInst;
   });
 
@@ -2721,7 +2737,7 @@ export function AuditLogsTable({
         </button>
         <div>
           <h1>Audit Logs</h1>
-          <p>{scope === "institution" ? "SRM GROUP OF INSTITUTIONS TRICHY · Changes History" : "Campus Operations & Changes"}</p>
+          <p>{scope === "institution" ? "SRM GROUP OF INSTITUTIONS TRICHY · Campus Operations & Changes" : "Campus Operations & Changes"}</p>
         </div>
       </div>
 
@@ -2738,19 +2754,22 @@ export function AuditLogsTable({
 
         <section className="filter-panel admin-filters">
           <div className="filter-fields">
-            {scope === "admin" && (
-              <div className="field">
-                <span>Institution</span>
-                <select value={institutionFilter} onChange={e => setInstitutionFilter(e.target.value)}>
-                  <option>All institutions</option>
-                  <option>SRM GROUP OF INSTITUTIONS TRICHY</option>
-                  <option>Institution A</option>
-                  <option>Institution C</option>
-                  <option>Institution D</option>
-                  <option>Easwari Engineering College</option>
-                </select>
-              </div>
-            )}
+            <div className="field">
+              <span>Institution</span>
+              <select
+                disabled={scope === "institution"}
+                value={institutionFilter}
+                onChange={e => setInstitutionFilter(e.target.value)}
+              >
+                <option>All institutions</option>
+                <option>SRM GROUP OF INSTITUTIONS TRICHY</option>
+                <option>Institution A</option>
+                <option>Institution B</option>
+                <option>Institution C</option>
+                <option>Institution D</option>
+                <option>Easwari Engineering College</option>
+              </select>
+            </div>
             <div className="field">
               <span>Action Type</span>
               <select value={actionFilter} onChange={e => setActionFilter(e.target.value)}>
