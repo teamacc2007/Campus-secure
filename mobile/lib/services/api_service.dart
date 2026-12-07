@@ -1,11 +1,20 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  static String defaultBaseUrl = 'http://10.11.48.236:8000/api/v1';
+  static String get defaultBaseUrl {
+    if (kIsWeb && (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1')) {
+      return 'http://${Uri.base.host}:8000/api/v1';
+    }
+    return 'http://10.11.48.236:8000/api/v1';
+  }
   static String _token = '';
+
+  static dynamic _decodeUtf8Json(http.Response response) {
+    return jsonDecode(utf8.decode(response.bodyBytes));
+  }
 
   static Future<String> getBaseUrl() async {
     final prefs = await SharedPreferences.getInstance();
@@ -33,7 +42,7 @@ class ApiService {
   static Future<Map<String, String>> _headers() async {
     final token = await getToken();
     final headers = {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       'Accept': 'application/json',
     };
     if (token != null && token.isNotEmpty) {
@@ -47,15 +56,15 @@ class ApiService {
     final baseUrl = await getBaseUrl();
     final response = await http.post(
       Uri.parse('$baseUrl/auth/login'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {'Content-Type': 'application/json; charset=utf-8'},
       body: jsonEncode({'username': username, 'password': password}),
     );
     if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
+      final data = _decodeUtf8Json(response);
       await saveToken(data['access_token']);
       return data;
     } else {
-      final err = jsonDecode(response.body);
+      final err = _decodeUtf8Json(response);
       throw Exception(err['detail'] ?? 'Login failed');
     }
   }
@@ -65,7 +74,7 @@ class ApiService {
     final headers = await _headers();
     final response = await http.get(Uri.parse('$baseUrl/auth/me'), headers: headers);
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to load user profile');
   }
@@ -85,7 +94,7 @@ class ApiService {
     });
     final response = await http.get(uri, headers: headers);
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to load access logs');
   }
@@ -99,7 +108,7 @@ class ApiService {
       body: jsonEncode(logData),
     );
     if (response.statusCode == 201) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to record access log');
   }
@@ -113,7 +122,7 @@ class ApiService {
       body: jsonEncode({'action_type': actionType, 'reason': reason}),
     );
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to submit review');
   }
@@ -128,7 +137,7 @@ class ApiService {
     });
     final response = await http.get(uri, headers: headers);
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to load visitor passes');
   }
@@ -142,7 +151,7 @@ class ApiService {
       body: jsonEncode(passDraft),
     );
     if (response.statusCode == 201) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to issue visitor pass');
   }
@@ -156,7 +165,7 @@ class ApiService {
       body: jsonEncode({'reason': reason}),
     );
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to cancel pass');
   }
@@ -181,7 +190,7 @@ class ApiService {
       }),
     );
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Face verification failed');
   }
@@ -192,7 +201,7 @@ class ApiService {
     final headers = await _headers();
     final response = await http.get(Uri.parse('$baseUrl/guards/'), headers: headers);
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to load guards');
   }
@@ -206,7 +215,7 @@ class ApiService {
       body: jsonEncode(guardData),
     );
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to create guard');
   }
@@ -224,7 +233,7 @@ class ApiService {
     final streamedResponse = await request.send();
     final response = await http.Response.fromStream(streamedResponse);
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to preview bulk file');
   }
@@ -238,7 +247,7 @@ class ApiService {
       body: jsonEncode(requestBody),
     );
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return _decodeUtf8Json(response);
     }
     throw Exception('Failed to issue bulk passes');
   }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/app_button.dart';
@@ -99,8 +100,8 @@ class _ScanScreenState extends State<ScanScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TopBar(
-        title: 'IDENTITY VERIFICATION',
-        subtitle: 'Camera Face & Register Scanner',
+        title: AppStrings.tr('IDENTITY VERIFICATION', 'அடையாளச் சரிபார்ப்பு'),
+        subtitle: AppStrings.tr('Camera Face & Register Scanner', 'கேமரா முகம் & பதிவு எண் ஸ்கேனர்'),
         onBack: widget.onBack,
       ),
       body: Column(
@@ -125,9 +126,9 @@ class _ScanScreenState extends State<ScanScreen> {
                   // Top Status Badge
                   Positioned(
                     top: 16,
-                    child: const StatusBadge(
+                    child: StatusBadge(
                       tone: StatusTone.blue,
-                      label: 'GATE 1 CAMERA FEED ACTIVE',
+                      label: AppStrings.tr('GATE 1 CAMERA FEED ACTIVE', 'வாயில் 1 கேமரா நேரலை செயலில்'),
                     ),
                   ),
 
@@ -222,15 +223,18 @@ class _ScanScreenState extends State<ScanScreen> {
                   Positioned(
                     bottom: 24,
                     child: Column(
-                      children: const [
+                      children: [
                         Text(
-                          'Position Face Within Frame',
-                          style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                          AppStrings.tr('Position Face Within Frame', 'முகத்தை சட்டத்திற்குள் வைக்கவும்'),
+                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Ensure proper lighting and remove caps/sunglasses',
-                          style: TextStyle(color: Color(0xFFB9C7D7), fontSize: 10),
+                          AppStrings.tr(
+                            'Ensure proper lighting and remove caps/sunglasses',
+                            'சரியான வெளிச்சத்தை உறுதிசெய்து தொப்பி/கண்ணாடியை அகற்றவும்',
+                          ),
+                          style: const TextStyle(color: Color(0xFFB9C7D7), fontSize: 10),
                         ),
                       ],
                     ),
@@ -270,7 +274,10 @@ class _ScanScreenState extends State<ScanScreen> {
                             children: [
                               Icon(Icons.face, size: 16, color: verificationMethod == 'face' ? AppColors.blue : AppColors.textMuted),
                               const SizedBox(width: 6),
-                              Text('Face Scan', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: verificationMethod == 'face' ? AppColors.blue : AppColors.textMuted)),
+                              Text(
+                                AppStrings.tr('Face Scan', 'முக ஸ்கேன்'),
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: verificationMethod == 'face' ? AppColors.blue : AppColors.textMuted),
+                              ),
                             ],
                           ),
                         ),
@@ -294,7 +301,10 @@ class _ScanScreenState extends State<ScanScreen> {
                             children: [
                               Icon(Icons.badge_outlined, size: 16, color: verificationMethod == 'register' ? AppColors.blue : AppColors.textMuted),
                               const SizedBox(width: 6),
-                              Text('Register ID', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: verificationMethod == 'register' ? AppColors.blue : AppColors.textMuted)),
+                              Text(
+                                AppStrings.tr('Register ID', 'பதிவு எண்'),
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: verificationMethod == 'register' ? AppColors.blue : AppColors.textMuted),
+                              ),
                             ],
                           ),
                         ),
@@ -308,7 +318,7 @@ class _ScanScreenState extends State<ScanScreen> {
                   TextField(
                     controller: _registerController,
                     decoration: InputDecoration(
-                      hintText: 'Enter Student Reg. No or Staff ID',
+                      hintText: AppStrings.tr('Enter Student Reg. No or Staff ID', 'மாணவர் பதிவு எண் அல்லது பணியாளர் எண்ணை உள்ளிடவும்'),
                       hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: AppColors.line)),
@@ -323,7 +333,9 @@ class _ScanScreenState extends State<ScanScreen> {
                 ],
 
                 AppButton(
-                  text: isScanning ? 'Verifying Identity...' : 'Scan & Verify Access',
+                  text: isScanning
+                      ? AppStrings.tr('Verifying Identity...', 'அடையாளம் சரிபார்க்கப்படுகிறது...')
+                      : AppStrings.tr('Scan & Verify Access', 'ஸ்கேன் செய்து நுழைவைச் சரிபார்க்கவும்'),
                   onPressed: _triggerScan,
                   isLoading: isScanning,
                   icon: const Icon(Icons.qr_code_scanner, size: 16, color: Colors.white),

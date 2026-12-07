@@ -6,6 +6,10 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Campus Secure requires front-camera access to verify identities at campus security gates.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Campus Secure requires microphone access for Tamil and English voice-to-text security comments.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Campus Secure uses speech recognition to convert Tamil and English spoken notes into text.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Campus Secure requires photo library access to upload visitor and student verification documents.</string>
 	<key>CFBundleDevelopmentRegion</key>

@@ -5,6 +5,25 @@ import { getInitialLocalSession, getStoredSession, saveSession, clearSession, ty
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
 import {
+  LanguageProvider,
+  useLanguage,
+  translateDesignation,
+  translateEmploymentType,
+  translateNavLabel,
+  translatePersonCategory,
+  translateRoleLabel,
+  translateStatusText,
+} from "./i18n";
+import { VoiceCommentField } from "./voiceToText";
+import {
+  ReportAlertCard,
+  ReportDetailModal,
+  fetchReports,
+  generateClientSubmissionId,
+  submitSecurityReport,
+  type SecurityReport,
+} from "./reports";
+import {
   AlertTriangle,
   ArrowLeft,
   BarChart3,
@@ -642,39 +661,81 @@ function Status({ tone, children }: { tone: "green" | "blue" | "amber" | "red" |
   return <span className={`status status-${tone}`}><i />{children}</span>;
 }
 
+function LanguageSwitcher() {
+  const { language, setLanguage, isBilingualPortal } = useLanguage();
+  if (!isBilingualPortal) return null;
+  return (
+    <div className="lang-switcher-pill" role="group" aria-label="Language switcher">
+      <button
+        type="button"
+        className={language === "en" ? "active" : ""}
+        onClick={() => setLanguage("en")}
+        title="English"
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        className={language === "ta" ? "active" : ""}
+        onClick={() => setLanguage("ta")}
+        title="தமிழ் (Tamil)"
+      >
+        தமிழ்
+      </button>
+    </div>
+  );
+}
+
 function TopBar({ title, subtitle, back, action, collegeBrand = true }: { title: string; subtitle?: string; back?: () => void; action?: ReactNode; collegeBrand?: boolean }) {
+  const { isBilingualPortal, tr } = useLanguage();
   const isBranded = collegeBrand && !back;
   return <header className={`top-bar ${isBranded ? "college-brand-bar" : ""}`}>
     {back ? (
-      <button className="icon-btn" onClick={back} aria-label="Back"><ArrowLeft size={20} /></button>
+      <button className="icon-btn" onClick={back} aria-label={tr("Back", "பின்செல்")}><ArrowLeft size={20} /></button>
     ) : (
       <div className={`college-logo ${isBranded ? "" : "mini"}`}><img src="/srm-logo.png" alt="SRM GROUP OF INSTITUTIONS TRICHY emblem" /></div>
     )}
     <div className="top-copy">
       {isBranded ? (
         <div className="inst-lockup">
-          <span className="inst-title">SRM GROUP OF INSTITUTIONS</span>
-          <span className="inst-sub">TRICHY</span>
+          <span className="inst-title">{tr("SRM GROUP OF INSTITUTIONS", "எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம்")}</span>
+          <span className="inst-sub">{tr("TRICHY", "திருச்சி")}</span>
           {subtitle && <span className="inst-portal-tag">{subtitle}</span>}
         </div>
       ) : (
         <><strong>{title}</strong>{subtitle && <span>{subtitle}</span>}</>
       )}
     </div>
-    {action || <div className="top-spacer" />}
+    {isBilingualPortal ? (
+      <div className="top-bar-right">
+        <LanguageSwitcher />
+        {action}
+      </div>
+    ) : (
+      action || <div className="top-spacer" />
+    )}
   </header>;
 }
 
 function ProfileHead({ role, go }: { role: Role; go: (screen: Screen) => void }) {
+  const { tr } = useLanguage();
   const meta = roleMeta[role];
+  const scopeText = role === "security"
+    ? tr(meta.scope, "முதன்மை வாயில் · நிறுவனம் B")
+    : role === "warden"
+    ? tr(meta.scope, "பாரதி விடுதி · நிறுவனம் B")
+    : role === "supervisor"
+    ? tr(meta.scope, "நிறுவனம் B வளாகம்")
+    : meta.scope;
   return <section className="profile-head">
     <button className="profile-avatar" onClick={() => go("profile")}>{meta.initials}</button>
-    <div><h1>{meta.name}</h1><p><MapPin size={12} />{meta.scope}</p></div>
-    {role !== "welfare" && <button className="notification-btn" onClick={() => go("alerts")}><Bell size={19} /><i /></button>}
+    <div><h1>{meta.name}</h1><p><MapPin size={12} />{scopeText}</p></div>
+    {role !== "welfare" && <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}><Bell size={19} /><i /></button>}
   </section>;
 }
 
 function BottomNav({ role, active, go }: { role: Role; active: Screen; go: (screen: Screen) => void }) {
+  const { isTamil } = useLanguage();
   const menus: Record<Role, { screen: Screen; label: string; icon: ReactNode }[]> = {
     security: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
@@ -738,9 +799,9 @@ function BottomNav({ role, active, go }: { role: Role; active: Screen; go: (scre
     ],
   };
   return <nav className={`bottom-nav ${menus[role].length === 5 ? "five-items" : menus[role].length === 3 ? "three-items" : menus[role].length === 2 ? "two-items" : ""}`}>{menus[role].map(item => (
-    <button key={item.label} className={active === item.screen ? "active" : ""} onClick={() => go(item.screen)}>
+    <button key={item.screen} className={active === item.screen ? "active" : ""} onClick={() => go(item.screen)}>
       {item.icon}
-      <span>{item.label}</span>
+      <span>{translateNavLabel(isTamil, role, item.screen, item.label)}</span>
       {item.screen === "alerts" && <b>3</b>}
     </button>
   ))}</nav>;
@@ -826,14 +887,19 @@ function Login({ enter, go }: { enter: (role: Role, session?: StoredSession) => 
 }
 
 function LevelOneHome({ role, go }: { role: "security" | "warden" | "staff"; go: (screen: Screen) => void }) {
+  const { tr } = useLanguage();
   const isSecurity = role === "security";
   const isWarden = role === "warden";
-  const portalTitle = isSecurity ? "Security Portal" : isWarden ? "Warden Portal" : "Staff Portal";
-  const heading = "Verify a person";
-  const actionTitle = "Scan person";
-  const actionCopy = "Capture face and verify campus identity";
+  const portalTitle = isSecurity
+    ? tr("Security Portal", "பாதுகாப்பு தளம்")
+    : isWarden
+    ? tr("Warden Portal", "விடுதி காப்பாளர் தளம்")
+    : "Staff Portal";
+  const heading = tr("Verify a person", "நபரைச் சரிபார்க்கவும்");
+  const actionTitle = tr("Scan person", "நபரை ஸ்கேன் செய்");
+  const actionCopy = tr("Capture face and verify campus identity", "முகத்தைப் பதிவு செய்து வளாக அடையாளத்தைச் சரிபார்க்கவும்");
   return <>
-    <TopBar title="Campus Secure" subtitle={portalTitle} action={<Status tone="green">On duty</Status>} />
+    <TopBar title="Campus Secure" subtitle={portalTitle} action={<Status tone="green">{tr("On duty", "பணியில்")}</Status>} />
     <div className="page-content"><ProfileHead role={role} go={go} />
       <div className="section-heading"><div><h2>{heading}</h2></div></div>
       <div className="guard-actions">
@@ -934,6 +1000,7 @@ function getStudentClass(student: { department?: string; registerNumber?: string
 
 
 function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, ReviewRecord>; logs?: LogRecord[] }) {
+  const { tr } = useLanguage();
   const levelOneRole = role === "security" || role === "warden" || role === "staff";
   const dateOnlyFilters = levelOneRole || role === "students";
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -946,7 +1013,13 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
   const [academicYear, setAcademicYear] = useState("All years");
   const [block, setBlock] = useState(role === "security" ? "Main Gate" : "All Institution B blocks");
   const [exported, setExported] = useState(false);
-  const title = role === "security" ? "Entries Log" : role === "warden" ? "Hostel Entries Log" : role === "staff" ? "Assigned Entries Log" : "Campus records";
+  const title = role === "security"
+    ? tr("Entries Log", "நுழைவுப் பதிவுகள்")
+    : role === "warden"
+    ? tr("Hostel Entries Log", "விடுதி நுழைவுப் பதிவுகள்")
+    : role === "staff"
+    ? "Assigned Entries Log"
+    : tr("Campus records", "வளாகப் பதிவுகள்");
   const types = role === "students" ? ["All", "Entry", "Exit", "Denied"] : ["All", "Entry", "Exit", "Visitor", "Denied"];
   const currentLogs = logs ?? logRows;
   const scopedRows = currentLogs.filter(row => {
@@ -976,10 +1049,22 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
     setBlock(role === "security" ? "Main Gate" : "All Institution B blocks");
   };
   return <>
-    <TopBar title={title} subtitle={role === "security" ? "Main Gate · Assigned block only" : role === "warden" ? "Bharathi Hostel · Residents only" : role === "staff" ? "Block A · Assigned duty only" : "Organization-wide · Read-only review"} action={levelOneRole || role === "students" ? undefined : <div className="header-actions"><button className="icon-btn" onClick={() => setExported(true)} aria-label="Export visible logs"><FileClock size={18} /></button><button className={`icon-btn ${filtersOpen ? "primary" : ""}`} onClick={() => setFiltersOpen(!filtersOpen)} aria-label="Toggle filters"><Filter size={18} /></button></div>} />
+    <TopBar
+      title={title}
+      subtitle={
+        role === "security"
+          ? tr("Main Gate · Assigned block only", "முதன்மை வாயில் · ஒதுக்கப்பட்ட பகுதி மட்டும்")
+          : role === "warden"
+          ? tr("Bharathi Hostel · Residents only", "பாரதி விடுதி · தங்கும் மாணவர்கள் மட்டும்")
+          : role === "staff"
+          ? "Block A · Assigned duty only"
+          : tr("Organization-wide · Read-only review", "நிறுவனம் முழுவதும் · பார்வை மட்டும்")
+      }
+      action={levelOneRole || role === "students" ? undefined : <div className="header-actions"><button className="icon-btn" onClick={() => setExported(true)} aria-label={tr("Export visible logs", "பதிவுகளை ஏற்றுமதி செய்")}><FileClock size={18} /></button><button className={`icon-btn ${filtersOpen ? "primary" : ""}`} onClick={() => setFiltersOpen(!filtersOpen)} aria-label={tr("Toggle filters", "வடிகட்டிகளை மாற்று")}><Filter size={18} /></button></div>}
+    />
     <div className="page-content">
-      {exported && <div className="export-notice"><Check size={14} />Export prepared with {scopedRows.length} filtered records.<button onClick={() => setExported(false)}>Close</button></div>}
-      {levelOneRole ? <section className="filter-panel guard-log-filters"><div className="filter-panel-head"><div></div><button onClick={resetFilters}>Reset</button></div><Field label="Category"><select value={category} onChange={event => setCategory(event.target.value)}><option>All Categories</option><option>Authorized</option><option>Unauthorized</option><option>Revoked</option></select></Field><div className="date-filter"><label><CalendarDays size={15} /><span>{role === "warden" ? "Start Date" : "From Date"}</span><input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>{role === "warden" ? "End Date" : "To Date"}</span><input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div></section> : role === "students" ? <section className="filter-panel student-record-filters"><div className="filter-panel-head"><div><strong>Filter records</strong><span>Choose a date range and record type.</span></div><button onClick={resetFilters}>Reset</button></div><div className="date-filter"><label><CalendarDays size={15} /><span>From Date</span><input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>To Date</span><input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div><div className="filter-row">{types.map(type => <button key={type} className={activeType === type ? "active" : ""} onClick={() => setActiveType(type)}>{type}</button>)}</div></section> : <>
+      {exported && <div className="export-notice"><Check size={14} />{tr(`Export prepared with ${scopedRows.length} filtered records.`, `${scopedRows.length} வடிகட்டப்பட்ட பதிவுகளுடன் ஏற்றுமதி தயார்.`)}<button onClick={() => setExported(false)}>{tr("Close", "மூடு")}</button></div>}
+      {levelOneRole ? <section className="filter-panel guard-log-filters"><div className="filter-panel-head"><div></div><button onClick={resetFilters}>{tr("Reset", "மீட்டமை")}</button></div><Field label={tr("Category", "வகை")}><select value={category} onChange={event => setCategory(event.target.value)}><option value="All Categories">{tr("All Categories", "அனைத்து வகைகளும்")}</option><option value="Authorized">{tr("Authorized", "அங்கீகரிக்கப்பட்டது")}</option><option value="Unauthorized">{tr("Unauthorized", "அனுமதியற்றது")}</option><option value="Revoked">{tr("Revoked", "ரத்து செய்யப்பட்டது")}</option></select></Field><div className="date-filter"><label><CalendarDays size={15} /><span>{role === "warden" ? tr("Start Date", "தொடக்க தேதி") : tr("From Date", "முதல் தேதி")}</span><input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>{tr("to", "வரை")}</span><label><Clock3 size={15} /><span>{role === "warden" ? tr("End Date", "முடிவு தேதி") : tr("To Date", "இறுதி தேதி")}</span><input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div></section> : role === "students" ? <section className="filter-panel student-record-filters"><div className="filter-panel-head"><div><strong>Filter records</strong><span>Choose a date range and record type.</span></div><button onClick={resetFilters}>Reset</button></div><div className="date-filter"><label><CalendarDays size={15} /><span>From Date</span><input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>To Date</span><input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div><div className="filter-row">{types.map(type => <button key={type} className={activeType === type ? "active" : ""} onClick={() => setActiveType(type)}>{type}</button>)}</div></section> : <>
       <div className="date-filter"><label><CalendarDays size={15} /><span>From</span><input type="datetime-local" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>To</span><input type="datetime-local" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div>
       <div className="filter-row">{types.map(type => <button key={type} className={activeType === type ? "active" : ""} onClick={() => setActiveType(type)}>{type}</button>)}</div></>}
       {!levelOneRole && filtersOpen && <section className="filter-panel"><div className="filter-panel-head"><div><strong>Filter logs</strong><span>Filters are limited to your authorised scope.</span></div><button onClick={resetFilters}>Reset</button></div>
@@ -1000,7 +1085,7 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
               className={`overview-card-clickable ${category === "Authorized" ? "active-filter-green" : ""}`}
             >
               <strong>{scopedRows.filter(row => recordCategory(reviews, row) === "Authorized").length}</strong>
-              <span>Authorized</span>
+              <span>{tr("Authorized", "அங்கீகரிக்கப்பட்டது")}</span>
             </div>
             <div
               role="button"
@@ -1009,7 +1094,7 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
               className={`overview-card-clickable ${category === "Unauthorized" ? "active-filter-red" : ""}`}
             >
               <strong>{scopedRows.filter(row => recordCategory(reviews, row) === "Unauthorized").length}</strong>
-              <span>Unauthorized</span>
+              <span>{tr("Unauthorized", "அனுமதியற்றது")}</span>
             </div>
             {levelOneRole && (
               <div
@@ -1019,7 +1104,7 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
                 className={`overview-card-clickable ${category === "Revoked" ? "active-filter-red" : ""}`}
               >
                 <strong>{scopedRows.filter(row => recordCategory(reviews, row) === "Revoked").length}</strong>
-                <span>Revoked</span>
+                <span>{tr("Revoked", "ரத்து செய்யப்பட்டது")}</span>
               </div>
             )}
           </>
@@ -1034,16 +1119,17 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
       <AuditTable
         rows={scopedRows}
         reviews={reviews}
-        title={role === "warden" ? "" : levelOneRole ? "ASSIGNED SCOPE LOG" : "CAMPUS RECORDS"}
+        title={role === "warden" ? "" : levelOneRole ? tr("ASSIGNED SCOPE LOG", "ஒதுக்கப்பட்ட பகுதிப் பதிவு") : "CAMPUS RECORDS"}
         plainNames={role === "students" || role === "warden"}
         isUnauthorizedOnly={category === "Unauthorized"}
       />
-      {scopedRows.length === 0 && <div className="empty-state"><History size={25} /><strong>No matching records</strong><span>Change a filter or expand the date range.</span></div>}
+      {scopedRows.length === 0 && <div className="empty-state"><History size={25} /><strong>{tr("No matching records", "பொருந்தும் பதிவுகள் இல்லை")}</strong><span>{tr("Change a filter or expand the date range.", "வடிகட்டியை மாற்றவும் அல்லது தேதி வரம்பை விரிவாக்கவும்.")}</span></div>}
     </div>
   </>;
 }
 
 function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) => void; completeScan: (capturedImage: string | null, matchResult?: StudentMatch | null, scores?: Record<string, number> | null) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso"; logs?: LogRecord[] }) {
+  const { tr } = useLanguage();
   const [scanning, setScanning] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -1112,7 +1198,13 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
     return () => { active = false; };
   }, [role]);
 
-  const location = role === "warden" ? "Bharathi Hostel · SRM GROUP OF INSTITUTIONS TRICHY" : role === "staff" ? "Block A · SRM GROUP OF INSTITUTIONS TRICHY" : (role === "supervisor" || role === "cso") ? "Institution B Campus · SRM GROUP OF INSTITUTIONS TRICHY" : "Main Gate · SRM GROUP OF INSTITUTIONS TRICHY";
+  const location = role === "warden"
+    ? tr("Bharathi Hostel · SRM GROUP OF INSTITUTIONS TRICHY", "பாரதி விடுதி · எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி")
+    : role === "staff"
+    ? "Block A · SRM GROUP OF INSTITUTIONS TRICHY"
+    : (role === "supervisor" || role === "cso")
+    ? tr("Institution B Campus · SRM GROUP OF INSTITUTIONS TRICHY", "நிறுவனம் B வளாகம் · எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி")
+    : tr("Main Gate · SRM GROUP OF INSTITUTIONS TRICHY", "முதன்மை வாயில் · எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி");
 
   useEffect(() => {
     let mounted = true;
@@ -1389,22 +1481,22 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
   if (selectedHistoryRecord) {
     const knownInstitution = !["Not identified", "Not available"].includes(selectedHistoryRecord.institution);
     return <>
-      <TopBar title="Alert details" subtitle={selectedHistoryRecord.logId} back={() => setSelectedHistoryRecord(null)} />
+      <TopBar title={tr("Alert details", "எச்சரிக்கை விவரங்கள்")} subtitle={selectedHistoryRecord.logId} back={() => setSelectedHistoryRecord(null)} />
       <div className="page-content">
         <section className="alert-record-head">
           <div className="alert-symbol"><ShieldAlert size={20} /></div>
           <div><h1>{selectedHistoryRecord.name}</h1></div>
-          <Status tone="red">Unrecognized</Status>
+          <Status tone="red">{tr("Unrecognized", "அடையாளம் தெரியாதது")}</Status>
         </section>
         {selectedHistoryRecord.photo && (
           <section className="info-card alert-intruder-card">
-            <div className="card-kicker"><Camera size={15} />CAPTURED INTRUDER PHOTOGRAPH</div>
+            <div className="card-kicker"><Camera size={15} />{tr("CAPTURED INTRUDER PHOTOGRAPH", "பதிவு செய்யப்பட்ட நபரின் புகைப்படம்")}</div>
             <div className="alert-intruder-detail-preview">
               <img src={selectedHistoryRecord.photo} alt="Captured Intruder" className="alert-detail-photo" />
               <div className="alert-detail-photo-meta">
-                <Status tone="red">LIVE CAMERA CAPTURE</Status>
-                <p>Captured during facial scan at {selectedHistoryRecord.block}</p>
-                <small>Associated Event ID: {selectedHistoryRecord.logId || "DEN-•••-4039"}</small>
+                <Status tone="red">{tr("LIVE CAMERA CAPTURE", "நேரலை கேமரா பதிவு")}</Status>
+                <p>{tr(`Captured during facial scan at ${selectedHistoryRecord.block}`, `${selectedHistoryRecord.block} பகுதியில் முக ஸ்கேன் போது எடுக்கப்பட்டது`)}</p>
+                <small>{tr("Associated Event ID", "தொடர்புடைய நிகழ்வு எண்")}: {selectedHistoryRecord.logId || "DEN-•••-4039"}</small>
               </div>
             </div>
           </section>
@@ -1414,7 +1506,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
   }
 
   return <>
-    <TopBar title="Face verification" subtitle={location} back={() => {
+    <TopBar title={tr("Face verification", "முகச் சரிபார்ப்பு")} subtitle={location} back={() => {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
@@ -1438,35 +1530,35 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
       {cameraError && (
         <div className="camera-error-message">
           <AlertTriangle size={20} className="mx-auto mb-1" />
-          <strong>Camera Unavailable</strong>
+          <strong>{tr("Camera Unavailable", "கேமரா கிடைக்கவில்லை")}</strong>
           <p className="mt-1">{cameraError}</p>
         </div>
       )}
       <div className="scan-message">
-        <strong>{scanning ? "Extracting biometric facial features…" : cameraActive ? "Position face inside the frame" : "Initializing camera…"}</strong>
-        {scanning ? <span>Evaluating against 4 authorized facial profiles…</span> : <span>Keep face centered · Hold steady</span>}
+        <strong>{scanning ? tr("Extracting biometric facial features…", "முக பயோமெட்ரிக் விவரங்கள் பெறப்படுகின்றன…") : cameraActive ? tr("Position face inside the frame", "முகத்தை சட்டத்திற்குள் வைக்கவும்") : tr("Initializing camera…", "கேமரா தொடங்கப்படுகிறது…")}</strong>
+        {scanning ? <span>{tr("Evaluating against 4 authorized facial profiles…", "அங்கீகரிக்கப்பட்ட முகப் பதிவுகளுடன் ஒப்பிடப்படுகிறது…")}</span> : <span>{tr("Keep face centered · Hold steady", "முகத்தை நடுவில் அசையாமல் வைக்கவும்")}</span>}
       </div>
       <Status tone={scanning ? "blue" : cameraActive ? "green" : "amber"}>
-        {scanning ? "Scanning" : cameraActive ? "Live Camera" : "Starting camera"}
+        {scanning ? tr("Scanning", "ஸ்கேன் ஆகிறது") : cameraActive ? tr("Live Camera", "நேரலை கேமரா") : tr("Starting camera", "கேமரா தொடக்கம்")}
       </Status>
     </div>
     <div className="scan-panel">
-      <span className="overline">BIOMETRIC FACE SCAN</span>
+      <span className="overline">{tr("BIOMETRIC FACE SCAN", "பயோமெட்ரிக் முக ஸ்கேன்")}</span>
       <Button onClick={triggerScan} disabled={scanning} icon={<ScanFace size={18} />}>
-        {scanning ? "Analyzing face biometrics…" : "Scan face with live camera"}
+        {scanning ? tr("Analyzing face biometrics…", "முக பயோமெட்ரிக் ஆய்வு செய்யப்படுகிறது…") : tr("Scan face with live camera", "நேரலை கேமராவில் முகத்தை ஸ்கேன் செய்")}
       </Button>
 
       <section className="scan-history-section">
         <div className="scan-history-head">
-          <h3>Recent Scan History</h3>
-          <p className="scan-history-subtitle">Showing only unrecognized faces</p>
+          <h3>{tr("Recent Scan History", "சமீபத்திய ஸ்கேன் வரலாறு")}</h3>
+          <p className="scan-history-subtitle">{tr("Showing only unrecognized faces", "அடையாளம் காணப்படாத முகங்கள் மட்டும்")}</p>
         </div>
         <div className="scan-history-list">
           {unrecognizedHistory.length === 0 ? (
             <div className="empty-state scan-history-empty">
               <ShieldAlert size={26} />
-              <strong>No unrecognized face scans</strong>
-              <span>Scanned unrecognized faces will appear here.</span>
+              <strong>{tr("No unrecognized face scans", "அடையாளம் காணப்படாத முக ஸ்கேன்கள் இல்லை")}</strong>
+              <span>{tr("Scanned unrecognized faces will appear here.", "அடையாளம் காணப்படாத முகங்கள் இங்கே தோன்றும்.")}</span>
             </div>
           ) : (
             unrecognizedHistory.map((item) => (
@@ -1494,7 +1586,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                   )}
                 </div>
                 <div className="scan-history-card-body">
-                  <h4>Unrecognized person</h4>
+                  <h4>{item.name}</h4>
                   <div className="scan-history-location">
                     <MapPin size={12} />
                     <span>{item.block} — {item.institution || "SRM GROUP OF INSTITUTIONS TRICHY"}</span>
@@ -1503,7 +1595,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                     <span>{formatScanDateTime(item.dateTime)}</span>
                   </div>
                   <div className="scan-history-status-row">
-                    <Status tone="red">Unrecognized</Status>
+                    <Status tone="red">{tr("Unrecognized", "அடையாளம் தெரியாதது")}</Status>
                   </div>
                 </div>
               </article>
@@ -1516,10 +1608,15 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
 }
 
 function IdentityResult({ go, identityCase, verificationMethod, student, role, capturedPhoto, fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY }: { go: (screen: Screen) => void; identityCase: IdentityCase; verificationMethod: VerificationMethod; student: StudentMatch; role: "security" | "warden" | "staff" | "supervisor" | "cso"; capturedPhoto?: string | null; fieldVisibility?: LogFieldVisibility }) {
+  const { tr } = useLanguage();
   const staff = identityCase === "staff";
   const registerVerified = verificationMethod === "register";
 
   const [dbStudent, setDbStudent] = useState<Partial<StudentMatch> | null>(null);
+  const [isRestricting, setIsRestricting] = useState(false);
+  const [restrictResult, setRestrictResult] = useState<SecurityReport | null>(null);
+  const [restrictError, setRestrictError] = useState("");
+  const [restrictSubmissionId] = useState(generateClientSubmissionId);
 
   useEffect(() => {
     if (student?.registerNumber) {
@@ -1541,6 +1638,8 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               dateOfBirth: data.date_of_birth,
               transportationType: data.vehicle_number ? "Own Vehicle" : (data.bus_route ? "College Bus" : undefined),
               vehicleNumber: data.vehicle_number,
+              phoneNumber: data.phone_number,
+              contactNumber: data.contact_number,
               residentialLocation: (data as any).residential_location,
               section: (data as any).section,
               classCode: (data as any).class_code,
@@ -1577,7 +1676,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const studentLocation = activeStudent.residentialLocation || activeStudent.location || activeStudent.areaOfResidence || (isTrichySRM ? "Thillai Nagar, Trichy" : "Ramapuram, Chennai");
 
   return <>
-    <TopBar title="Identity verified" subtitle="Review before confirming" back={() => go(registerVerified ? "unrecognized" : "scan")} />
+    <TopBar title={tr("Identity verified", "அடையாளம் சரிபார்க்கப்பட்டது")} subtitle={tr("Review before confirming", "உறுதிப்படுத்தும் முன் சரிபார்க்கவும்")} back={() => go(registerVerified ? "unrecognized" : "scan")} />
     <div className="page-content">
       <div className="progress-line"><span className="done"><Check size={12} /></span><i className="done" /><span className="active">2</span><i /><span>3</span></div>
       <section className="identity-hero">
@@ -1587,18 +1686,18 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
           ) : (
             <CircleUserRound size={48} />
           )}
-          <span>Captured at {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          <span>{tr("Captured at", "எடுக்கப்பட்ட நேரம்")} {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         </div>
         <div className="verified-badge">
           <ShieldCheck size={14} />
-          {registerVerified ? "Register number verified" : `${activeStudent.similarity}% face match`}
+          {registerVerified ? tr("Register number verified", "பதிவு எண் சரிபார்க்கப்பட்டது") : `${activeStudent.similarity}% ${tr("face match", "முகப் பொருத்தம்")}`}
         </div>
         <h1>{personName}</h1>
         {staff ? (
-          <p>Staff · <span className={`inst-pill ${isTrichySRM ? "pill-trichy" : "pill-easwari"}`}>{institute}</span></p>
+          <p>{tr("Staff", "பணியாளர்")} · <span className={`inst-pill ${isTrichySRM ? "pill-trichy" : "pill-easwari"}`}>{institute}</span></p>
         ) : (
           <>
-            <p>Student · {displayYear} · Batch {displayBatch}</p>
+            <p>{tr("Student", "மாணவர்")} · {displayYear} · {tr("Batch", "தொகுதி")} {displayBatch}</p>
             <p><span className={`inst-pill ${isTrichySRM ? "pill-trichy" : "pill-easwari"}`}>{institute}</span></p>
           </>
         )}
@@ -1607,52 +1706,52 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
         <div className="card-kicker">
           <img src="/srm-logo.png" alt="" className="kicker-emblem" />
           <IdCard size={15} />
-          {institute.toUpperCase()} · VERIFIED PROFILE
+          {institute.toUpperCase()} · {tr("VERIFIED PROFILE", "சரிபார்க்கப்பட்ட சுயவிவரம்")}
         </div>
         {staff ? (
           <dl>
-            <div><dt>Name</dt><dd>{staffMember.name}</dd></div>
-            <div><dt>Employee ID</dt><dd>{staffMember.employeeId}</dd></div>
-            <div><dt>Designation</dt><dd>{staffMember.designation}</dd></div>
-            <div><dt>Department</dt><dd>{staffMember.department}</dd></div>
-            <div><dt>Institute</dt><dd>{staffMember.institute}</dd></div>
+            <div><dt>{tr("Name", "பெயர்")}</dt><dd>{staffMember.name}</dd></div>
+            <div><dt>{tr("Employee ID", "பணியாளர் எண்")}</dt><dd>{staffMember.employeeId}</dd></div>
+            <div><dt>{tr("Designation", "பதவி")}</dt><dd>{staffMember.designation}</dd></div>
+            <div><dt>{tr("Department", "துறை")}</dt><dd>{staffMember.department}</dd></div>
+            <div><dt>{tr("Institute", "நிறுவனம்")}</dt><dd>{staffMember.institute}</dd></div>
           </dl>
         ) : (
           <dl>
-            {fieldVisibility.name && <div><dt>Name</dt><dd>{activeStudent.name}</dd></div>}
-            {fieldVisibility.registerNumber && <div><dt>Register Number</dt><dd>{activeStudent.registerNumber}</dd></div>}
-            {fieldVisibility.class && <div><dt>Class</dt><dd>{studentClass}</dd></div>}
+            {fieldVisibility.name && <div><dt>{tr("Name", "பெயர்")}</dt><dd>{activeStudent.name}</dd></div>}
+            {fieldVisibility.registerNumber && <div><dt>{tr("Register Number", "பதிவு எண்")}</dt><dd>{activeStudent.registerNumber}</dd></div>}
+            {fieldVisibility.class && <div><dt>{tr("Class", "வகுப்பு")}</dt><dd>{studentClass}</dd></div>}
             {fieldVisibility.department && (
               role === "security" || role === "supervisor" || role === "cso" ? (
-                <div><dt>Year & Department</dt><dd>{profileYear} · {activeStudent.department}</dd></div>
+                <div><dt>{tr("Year & Department", "ஆண்டு & துறை")}</dt><dd>{profileYear} · {activeStudent.department}</dd></div>
               ) : (
                 <>
-                  <div><dt>Department</dt><dd>{activeStudent.department}</dd></div>
-                  {fieldVisibility.year && <div><dt>Year</dt><dd>{displayYear}</dd></div>}
+                  <div><dt>{tr("Department", "துறை")}</dt><dd>{activeStudent.department}</dd></div>
+                  {fieldVisibility.year && <div><dt>{tr("Year", "ஆண்டு")}</dt><dd>{displayYear}</dd></div>}
                 </>
               )
             )}
-            {fieldVisibility.batch && <div><dt>Batch</dt><dd>{displayBatch}</dd></div>}
-            {fieldVisibility.institute && <div><dt>Institute</dt><dd>{activeStudent.institute}</dd></div>}
-            {fieldVisibility.accommodationType && <div><dt>Accommodation Type</dt><dd>{activeStudent.accommodationType}</dd></div>}
+            {fieldVisibility.batch && <div><dt>{tr("Batch", "தொகுதி")}</dt><dd>{displayBatch}</dd></div>}
+            {fieldVisibility.institute && <div><dt>{tr("Institute", "நிறுவனம்")}</dt><dd>{activeStudent.institute}</dd></div>}
+            {fieldVisibility.accommodationType && <div><dt>{tr("Accommodation Type", "தங்குமிட வகை")}</dt><dd>{activeStudent.accommodationType}</dd></div>}
             {activeStudent.accommodationType === "Hosteller" && (
               <>
-                {fieldVisibility.hostelName && <div><dt>Hostel Name</dt><dd>{activeStudent.hostelName}</dd></div>}
-                {fieldVisibility.roomNumber && <div><dt>Room Number</dt><dd>{activeStudent.roomNumber}</dd></div>}
+                {fieldVisibility.hostelName && <div><dt>{tr("Hostel Name", "விடுதி பெயர்")}</dt><dd>{activeStudent.hostelName}</dd></div>}
+                {fieldVisibility.roomNumber && <div><dt>{tr("Room Number", "அறை எண்")}</dt><dd>{activeStudent.roomNumber}</dd></div>}
               </>
             )}
             {(activeStudent.accommodationType === "Day Scholar" || isOwnVehicle) && (
               <>
-                {fieldVisibility.transportationType && <div><dt>Mode of Transport</dt><dd>{modeOfTransport || (isOwnVehicle ? "Own Vehicle" : "College Bus")}</dd></div>}
+                {fieldVisibility.transportationType && <div><dt>{tr("Mode of Transport", "போக்குவரத்து வகை")}</dt><dd>{modeOfTransport || (isOwnVehicle ? "Own Vehicle" : "College Bus")}</dd></div>}
                 {isOwnVehicle ? (
                   <>
-                    {fieldVisibility.location && <div><dt>Location</dt><dd>{studentLocation}</dd></div>}
-                    {fieldVisibility.vehicleNumber && activeStudent.vehicleNumber && <div><dt>Vehicle Number</dt><dd>{activeStudent.vehicleNumber}</dd></div>}
+                    {fieldVisibility.location && <div><dt>{tr("Location", "இடம்")}</dt><dd>{studentLocation}</dd></div>}
+                    {fieldVisibility.vehicleNumber && activeStudent.vehicleNumber && <div><dt>{tr("Vehicle Number", "வாகன எண்")}</dt><dd>{activeStudent.vehicleNumber}</dd></div>}
                   </>
                 ) : (
                   <>
-                    {fieldVisibility.boardingPoint && <div><dt>Boarding Point</dt><dd>{activeStudent.boardingPoint ?? "N/A"}</dd></div>}
-                    {fieldVisibility.routeNumber && <div><dt>Route Number</dt><dd>{activeStudent.routeNumber ?? "N/A"}</dd></div>}
+                    {fieldVisibility.boardingPoint && <div><dt>{tr("Boarding Point", "ஏறும் இடம்")}</dt><dd>{activeStudent.boardingPoint ?? "N/A"}</dd></div>}
+                    {fieldVisibility.routeNumber && <div><dt>{tr("Route Number", "வழி எண்")}</dt><dd>{activeStudent.routeNumber ?? "N/A"}</dd></div>}
                   </>
                 )}
               </>
@@ -1664,22 +1763,78 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
         <section className="access-card allowed">
           <div><ShieldCheck size={21} /></div>
           <div>
-            <span>{role === "warden" ? "RESIDENT IDENTITY" : "CAMPUS IDENTITY"}</span>
-            <strong>Internal person recognized</strong>
-            <p>Official student of SRM GROUP OF INSTITUTIONS TRICHY. Entry permitted at {location}.</p>
+            <span>{role === "warden" ? tr("RESIDENT IDENTITY", "தங்கும் மாணவர் அடையாளம்") : tr("CAMPUS IDENTITY", "வளாக அடையாளம்")}</span>
+            <strong>{tr("Internal person recognized", "நிறுவன நபர் அடையாளம் காணப்பட்டார்")}</strong>
+            <p>{tr(`Official student of SRM GROUP OF INSTITUTIONS TRICHY. Entry permitted at ${location}.`, `எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி மாணவர். ${location} வழியாக நுழைவு அனுமதிக்கப்பட்டது.`)}</p>
           </div>
         </section>
       ) : (
         <section className="access-card allowed external-campus-card">
           <div><Building2 size={21} /></div>
           <div>
-            <span>EXTERNAL SRM CAMPUS PERSON</span>
+            <span>{tr("EXTERNAL SRM CAMPUS PERSON", "வெளி எஸ்.ஆர்.எம் வளாக நபர்")}</span>
             <strong>{student.institute}</strong>
-            <p>Enrolled student from sister institution. Inter-campus visitor access recorded for {location}.</p>
+            <p>{tr(`Enrolled student from sister institution. Inter-campus visitor access recorded for ${location}.`, `சகோதர நிறுவன மாணவர். ${location} இல் வளாகங்களுக்கு இடையிலான பார்வையாளர் அனுமதி பதிவு செய்யப்பட்டது.`)}</p>
           </div>
         </section>
       )}
-      <Button onClick={() => go("success")} icon={<Check size={17} />}>Confirm entry into {location}</Button>
+      {role === "security" ? (
+        <>
+          <div className="security-decision-actions">
+            <Button onClick={() => go("success")} icon={<Check size={17} />}>{tr(`Confirm entry into ${location}`, `${location} நுழைவை உறுதி செய்`)}</Button>
+            <button
+              type="button"
+              className="btn btn-report-red"
+              disabled={isRestricting || Boolean(restrictResult)}
+              onClick={async () => {
+                if (isRestricting || restrictResult) return;
+                setIsRestricting(true);
+                setRestrictError("");
+                try {
+                  const created = await submitSecurityReport({
+                    classification: "AUTHORISED",
+                    register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
+                    location_block: location,
+                    comments: "",
+                    client_submission_id: restrictSubmissionId,
+                  });
+                  setRestrictResult(created);
+                } catch (err: any) {
+                  setRestrictError(err?.message || tr("Failed to restrict person.", "கட்டுப்பாடு பதிவு தோல்வியடைந்தது."));
+                } finally {
+                  setIsRestricting(false);
+                }
+              }}
+            >
+              <ShieldAlert size={17} />
+              {isRestricting
+                ? tr("RESTRICTING...", "பதியப்படுகிறது...")
+                : restrictResult
+                ? tr("RESTRICTED", "கட்டுப்படுத்தப்பட்டது")
+                : tr("RESTRICT", "கட்டுப்படுத்து")}
+            </button>
+          </div>
+          {restrictError && (
+            <div className="report-error-banner" style={{ marginTop: 10 }}>
+              <AlertTriangle size={15} />
+              <span>{restrictError}</span>
+            </div>
+          )}
+          {restrictResult && (
+            <div className="report-success-banner" style={{ marginTop: 10 }}>
+              <Check size={18} />
+              <div>
+                <strong>{tr("Restricted · Sent to Supervisor", "கட்டுப்படுத்தப்பட்டது · மேற்பார்வையாளருக்கு அனுப்பப்பட்டது")}</strong>
+                <p>
+                  {restrictResult.report_id} · {restrictResult.person_name} ({restrictResult.register_number}) · {restrictResult.status}
+                </p>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <Button onClick={() => go("success")} icon={<Check size={17} />}>{tr(`Confirm entry into ${location}`, `${location} நுழைவை உறுதி செய்`)}</Button>
+      )}
     </div>
   </>;
 }
@@ -1699,11 +1854,18 @@ function UnrecognizedResult({
   biometricScores: Record<string, number> | null;
   onRecordEvent?: (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string) => void;
 }) {
+  const { tr } = useLanguage();
   const [registerNumber, setRegisterNumber] = useState("");
   const [notVerified, setNotVerified] = useState(false);
   const [selectedMatch, setSelectedMatch] = useState<string | null>(null);
   const [recordedSuccess, setRecordedSuccess] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [restrictName, setRestrictName] = useState("");
+  const [restrictMobile, setRestrictMobile] = useState("");
+  const [isRestricting, setIsRestricting] = useState(false);
+  const [restrictResult, setRestrictResult] = useState<SecurityReport | null>(null);
+  const [restrictError, setRestrictError] = useState("");
+  const [restrictSubmissionId] = useState(generateClientSubmissionId);
 
   // Filter: ONLY show candidates with genuine similarity >= 60%
   const candidateList = studentMatches
@@ -1750,21 +1912,21 @@ function UnrecognizedResult({
         <div className="success-symbol warning-symbol">
           <ShieldAlert size={38} />
         </div>
-        <Status tone="amber">CAMPUS SUPERVISOR NOTIFIED</Status>
-        <h1>Unauthorized Event Recorded</h1>
-        <p>Campus Supervisor has been notified.</p>
+        <Status tone="amber">{tr("CAMPUS SUPERVISOR NOTIFIED", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
+        <h1>{tr("Unauthorized Event Recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1>
+        <p>{tr("Campus Supervisor has been notified.", "வளாக மேற்பார்வையாளருக்குத் தகவல் அனுப்பப்பட்டது.")}</p>
         <Button onClick={() => { setRecordedSuccess(false); go("scan"); }}>
-          Scan next person
+          {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
         </Button>
         <Button variant="secondary" onClick={() => { setRecordedSuccess(false); go("home"); }}>
-          Return home
+          {tr("Return home", "முகப்புக்குத் திரும்பு")}
         </Button>
       </div>
     );
   }
 
   return <>
-    <TopBar title="Face not recognized" subtitle="Verify with register number" back={() => go("scan")} />
+    <TopBar title={tr("Face not recognized", "முகம் அடையாளம் காணப்படவில்லை")} subtitle={tr("Verify with register number", "பதிவு எண் மூலம் சரிபார்க்கவும்")} back={() => go("scan")} />
     <div className="page-content">
       <div className="unrecognized-hero">
         <div className="captured-photo unknown-capture">
@@ -1773,19 +1935,19 @@ function UnrecognizedResult({
           ) : (
             <CircleUserRound size={46} />
           )}
-          <span>Captured at {role === "warden" ? "Bharathi Hostel" : role === "supervisor" ? "Institution B Campus" : "Main Gate"}</span>
+          <span>{tr("Captured at", "எடுக்கப்பட்ட இடம்")} {role === "warden" ? "Bharathi Hostel" : role === "supervisor" ? "Institution B Campus" : "Main Gate"}</span>
         </div>
-        <Status tone="red">UNAUTHORISED / UNRECOGNIZED</Status>
-        <h1>Face Not Recognized</h1>
+        <Status tone="red">{tr("UNAUTHORISED / UNRECOGNIZED", "அனுமதியற்றவர் / அடையாளம் தெரியாதவர்")}</Status>
+        <h1>{tr("Face Not Recognized", "முகம் அடையாளம் காணப்படவில்லை")}</h1>
       </div>
 
       <section className="similar-matches">
         <div className="similar-matches-head">
           <div>
-            <span>BIOMETRIC SCAN EVALUATION</span>
-            <h2>Enrolled face comparison</h2>
+            <span>{tr("BIOMETRIC SCAN EVALUATION", "பயோமெட்ரிக் ஸ்கேன் மதிப்பீடு")}</span>
+            <h2>{tr("Enrolled face comparison", "பதிவு செய்யப்பட்ட முக ஒப்பீடு")}</h2>
           </div>
-          <small>Threshold: 65%</small>
+          <small>{tr("Threshold: 65%", "வரம்பு: 65%")}</small>
         </div>
 
         {visibleMatches.length > 0 && (
@@ -1808,13 +1970,13 @@ function UnrecognizedResult({
                 </button>
                 {selected && <div className="similar-match-details">
                   <dl>
-                    <div><dt>Name</dt><dd>{match.name}</dd></div>
-                    <div><dt>Register Number</dt><dd>{match.registerNumber}</dd></div>
-                    <div><dt>Institute</dt><dd>{match.institute}</dd></div>
-                    <div><dt>Department</dt><dd>{match.department}</dd></div>
-                    <div><dt>Year</dt><dd>{match.year}</dd></div>
+                    <div><dt>{tr("Name", "பெயர்")}</dt><dd>{match.name}</dd></div>
+                    <div><dt>{tr("Register Number", "பதிவு எண்")}</dt><dd>{match.registerNumber}</dd></div>
+                    <div><dt>{tr("Institute", "நிறுவனம்")}</dt><dd>{match.institute}</dd></div>
+                    <div><dt>{tr("Department", "துறை")}</dt><dd>{match.department}</dd></div>
+                    <div><dt>{tr("Year", "ஆண்டு")}</dt><dd>{match.year}</dd></div>
                   </dl>
-                  <Button variant="secondary" icon={<IdCard size={16} />} onClick={() => { setRegisterNumber(match.registerNumber); setNotVerified(false); }}>Use this register number</Button>
+                  <Button variant="secondary" icon={<IdCard size={16} />} onClick={() => { setRegisterNumber(match.registerNumber); setNotVerified(false); }}>{tr("Use this register number", "இந்த பதிவு எண்ணைப் பயன்படுத்து")}</Button>
                 </div>}
               </article>;
             })}
@@ -1822,20 +1984,122 @@ function UnrecognizedResult({
         )}
       </section>
       <form className="register-verify-card" onSubmit={(event) => { event.preventDefault(); verify(); }}>
-        <label className="field"><span>Register number</span><input value={registerNumber} onChange={(event) => { setRegisterNumber(event.target.value); setNotVerified(false); }} placeholder="e.g. 23MED0412" autoCapitalize="characters" /></label>
-        <Button type="submit" icon={<IdCard size={17} />}>Verify register number</Button>
+        <label className="field"><span>{tr("Register number", "பதிவு எண்")}</span><input value={registerNumber} onChange={(event) => { setRegisterNumber(event.target.value); setNotVerified(false); }} placeholder={tr("e.g. 23MED0412", "எ.கா. 23MED0412")} autoCapitalize="characters" /></label>
+        <Button type="submit" icon={<IdCard size={17} />}>{tr("Verify register number", "பதிவு எண்ணைச் சரிபார்")}</Button>
       </form>
-      {notVerified && <section className="unverified-card"><div><ShieldAlert size={21} /></div><div><span>UNAUTHORIZED PERSON</span><strong>Register number not verified</strong><p>No active campus identity was found. Do not permit entry.</p></div></section>}
+      {notVerified && <section className="unverified-card"><div><ShieldAlert size={21} /></div><div><span>{tr("UNAUTHORIZED PERSON", "அனுமதியற்ற நபர்")}</span><strong>{tr("Register number not verified", "பதிவு எண் சரிபார்க்கப்படவில்லை")}</strong><p>{tr("No active campus identity was found. Do not permit entry.", "செயலில் உள்ள வளாக அடையாளம் காணப்படவில்லை. நுழைவை அனுமதிக்க வேண்டாம்.")}</p></div></section>}
       <div className="unauthorized-action">
-        <p>Can&apos;t verify this person?</p>
-        <Button
-          variant="danger"
-          onClick={handleMarkUnauthorized}
-          disabled={isRecording}
-          icon={<ShieldAlert size={17} />}
-        >
-          {isRecording ? "Recording..." : "Mark as unauthorized"}
-        </Button>
+        <p>{tr("Can't verify this person?", "இந்த நபரைச் சரிபார்க்க முடியவில்லையா?")}</p>
+        {role === "security" ? (
+          <>
+            <div className="report-fields-stack" style={{ textAlign: "left", marginBottom: 4 }}>
+              <label className="field">
+                <span>{tr("Person Name", "நபரின் பெயர்")} *</span>
+                <input
+                  type="text"
+                  value={restrictName}
+                  onChange={e => {
+                    setRestrictName(e.target.value);
+                    if (restrictError) setRestrictError("");
+                  }}
+                  placeholder={tr("Enter person name", "நபரின் பெயரை உள்ளிடவும்")}
+                  disabled={Boolean(restrictResult) || isRestricting}
+                />
+              </label>
+              <label className="field">
+                <span>{tr("Mobile Number", "கைபேசி எண்")} *</span>
+                <input
+                  type="tel"
+                  value={restrictMobile}
+                  onChange={e => {
+                    setRestrictMobile(e.target.value);
+                    if (restrictError) setRestrictError("");
+                  }}
+                  placeholder={tr("e.g. +91 98765 43210", "எ.கா. +91 98765 43210")}
+                  disabled={Boolean(restrictResult) || isRestricting}
+                />
+              </label>
+            </div>
+            {restrictError && (
+              <div className="report-error-banner" style={{ textAlign: "left" }}>
+                <AlertTriangle size={15} />
+                <span>{restrictError}</span>
+              </div>
+            )}
+            <div className="security-decision-actions">
+              <Button
+                variant="danger"
+                onClick={handleMarkUnauthorized}
+                disabled={isRecording}
+                icon={<ShieldAlert size={17} />}
+              >
+                {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Mark as unauthorized", "அனுமதியற்றவர் எனக் குறி")}
+              </Button>
+              <button
+                type="button"
+                className="btn btn-report-red"
+                disabled={isRestricting || Boolean(restrictResult)}
+                onClick={async () => {
+                  if (isRestricting || restrictResult) return;
+                  const cleanName = restrictName.trim();
+                  const cleanMobile = restrictMobile.trim();
+                  if (!cleanName) {
+                    setRestrictError(tr("Person Name is mandatory.", "நபரின் பெயர் கட்டாயம்."));
+                    return;
+                  }
+                  if (!cleanMobile || cleanMobile.replace(/\D/g, "").length < 7) {
+                    setRestrictError(tr("Valid Mobile Number is mandatory.", "சரியான கைபேசி எண் கட்டாயம்."));
+                    return;
+                  }
+                  setIsRestricting(true);
+                  setRestrictError("");
+                  try {
+                    const created = await submitSecurityReport({
+                      classification: "UNAUTHORISED",
+                      person_name: cleanName,
+                      mobile_number: cleanMobile,
+                      location_block: "Main Gate",
+                      comments: "",
+                      client_submission_id: restrictSubmissionId,
+                    });
+                    setRestrictResult(created);
+                  } catch (err: any) {
+                    setRestrictError(err?.message || tr("Failed to restrict person.", "கட்டுப்பாடு பதிவு தோல்வியடைந்தது."));
+                  } finally {
+                    setIsRestricting(false);
+                  }
+                }}
+              >
+                <ShieldAlert size={17} />
+                {isRestricting
+                  ? tr("RESTRICTING...", "பதியப்படுகிறது...")
+                  : restrictResult
+                  ? tr("RESTRICTED", "கட்டுப்படுத்தப்பட்டது")
+                  : tr("RESTRICT", "கட்டுப்படுத்து")}
+              </button>
+            </div>
+            {restrictResult && (
+              <div className="report-success-banner" style={{ textAlign: "left" }}>
+                <Check size={18} />
+                <div>
+                  <strong>{tr("Restricted · Sent to Supervisor", "கட்டுப்படுத்தப்பட்டது · மேற்பார்வையாளருக்கு அனுப்பப்பட்டது")}</strong>
+                  <p>
+                    {restrictResult.report_id} · {restrictResult.person_name} ({restrictResult.mobile_number}) · {restrictResult.status}
+                  </p>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <Button
+            variant="danger"
+            onClick={handleMarkUnauthorized}
+            disabled={isRecording}
+            icon={<ShieldAlert size={17} />}
+          >
+            {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Mark as unauthorized", "அனுமதியற்றவர் எனக் குறி")}
+          </Button>
+        )}
       </div>
     </div>
   </>;
@@ -1866,6 +2130,7 @@ function UnauthorizedForm({
   capturedPhoto: string | null;
   onRecordEvent?: (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string) => void;
 }) {
+  const { tr } = useLanguage();
   const [submitted, setSubmitted] = useState(false);
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -1875,11 +2140,16 @@ function UnauthorizedForm({
   const handleSubmit = () => {
     const trimmedPhone = phoneNumber.trim();
     if (!trimmedPhone) {
-      setPhoneError("Phone number is required.");
+      setPhoneError(tr("Phone number is required.", "தொலைபேசி எண் கட்டாயம்."));
       return;
     }
     if (!isValidPhoneNumber(trimmedPhone)) {
-      setPhoneError("Please enter a valid phone number (e.g. +91 9876543210 or 9876543210).");
+      setPhoneError(
+        tr(
+          "Please enter a valid phone number (e.g. +91 9876543210 or 9876543210).",
+          "சரியான தொலைபேசி எண்ணை உள்ளிடவும் (எ.கா. +91 9876543210 அல்லது 9876543210)."
+        )
+      );
       return;
     }
     setPhoneError("");
@@ -1887,31 +2157,31 @@ function UnauthorizedForm({
     setSubmitted(true);
   };
 
-  if (submitted) return <div className="success-page"><div className="success-symbol warning-symbol"><ShieldAlert size={38} /></div><Status tone="amber">{(role === "supervisor" || role === "cso") ? "UNAUTHORIZED EVENT LOGGED" : "CAMPUS SUPERVISOR NOTIFIED"}</Status><h1>Unauthorized event recorded</h1><p>{(role === "supervisor" || role === "cso") ? "The captured image, location, time, contact number, and officer notes were saved directly to the campus audit log." : "The captured image, location, time, attempted register number, contact number, and officer notes were sent to the Campus Supervisor."}</p><Button onClick={() => go("scan")}>Scan next person</Button><Button variant="secondary" onClick={() => go("home")}>Return home</Button></div>;
+  if (submitted) return <div className="success-page"><div className="success-symbol warning-symbol"><ShieldAlert size={38} /></div><Status tone="amber">{(role === "supervisor" || role === "cso") ? tr("UNAUTHORIZED EVENT LOGGED", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது") : tr("CAMPUS SUPERVISOR NOTIFIED", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status><h1>{tr("Unauthorized event recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1><p>{(role === "supervisor" || role === "cso") ? tr("The captured image, location, time, contact number, and officer notes were saved directly to the campus audit log.", "பதிவு செய்யப்பட்ட படம், இடம், நேரம், தொடர்பு எண் மற்றும் அதிகாரி குறிப்புகள் வளாக தணிக்கைப் பதிவில் நேரடியாகச் சேமிக்கப்பட்டன.") : tr("The captured image, location, time, attempted register number, contact number, and officer notes were sent to the Campus Supervisor.", "பதிவு செய்யப்பட்ட படம், இடம், நேரம், தொடர்பு எண் மற்றும் குறிப்புகள் வளாக மேற்பார்வையாளருக்கு அனுப்பப்பட்டன.")}</p><Button onClick={() => go("scan")}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button><Button variant="secondary" onClick={() => go("home")}>{tr("Return home", "முகப்புக்குத் திரும்பு")}</Button></div>;
   return <>
-    <TopBar title="Unauthorized person" subtitle="Record security event" back={() => go("unrecognized")} />
+    <TopBar title={tr("Unauthorized person", "அனுமதியற்ற நபர்")} subtitle={tr("Record security event", "பாதுகாப்பு நிகழ்வைப் பதிவு செய்க")} back={() => go("unrecognized")} />
     <div className="page-content form-page">
       {capturedPhoto && (
         <div className="unauthorized-capture-preview">
           <img src={capturedPhoto} alt="Captured Unauthorized Person" className="unauthorized-captured-img" />
           <div className="unauthorized-meta">
-            <Status tone="red">Unauthorised Attempt</Status>
-            <span>Live Camera Snapshot</span>
+            <Status tone="red">{tr("Unauthorised Attempt", "அனுமதியற்ற முயற்சி")}</Status>
+            <span>{tr("Live Camera Snapshot", "நேரலை கேமரா படம்")}</span>
           </div>
         </div>
       )}
-      <Status tone="amber">{(role === "supervisor" || role === "cso") ? "RECORDING IN AUDIT LOG" : "SUPERVISOR WILL BE NOTIFIED"}</Status>
-      <div className="form-intro"><h1>Record event details</h1><p>{(role === "supervisor" || role === "cso") ? "Review the captured event before recording in the campus audit log." : "Review the captured event before notifying the Campus Supervisor."}</p></div>
+      <Status tone="amber">{(role === "supervisor" || role === "cso") ? tr("RECORDING IN AUDIT LOG", "தணிக்கைப் பதிவில் சேமிக்கப்படுகிறது") : tr("SUPERVISOR WILL BE NOTIFIED", "மேற்பார்வையாளருக்குத் தெரிவிக்கப்படும்")}</Status>
+      <div className="form-intro"><h1>{tr("Record event details", "நிகழ்வு விவரங்களைப் பதிவு செய்க")}</h1><p>{(role === "supervisor" || role === "cso") ? tr("Review the captured event before recording in the campus audit log.", "வளாக தணிக்கைப் பதிவில் சேமிக்கும் முன் நிகழ்வைச் சரிபார்க்கவும்.") : tr("Review the captured event before notifying the Campus Supervisor.", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கும் முன் நிகழ்வைச் சரிபார்க்கவும்.")}</p></div>
       <div className="form-stack">
         <label className="field">
-          <span>Full Name</span>
-          <input placeholder="Enter name if available" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+          <span>{tr("Full Name", "முழுப் பெயர்")}</span>
+          <input placeholder={tr("Enter name if available", "பெயர் தெரிந்தால் உள்ளிடவும்")} value={fullName} onChange={(e) => setFullName(e.target.value)} />
         </label>
         <label className="field">
-          <span>Phone Number</span>
+          <span>{tr("Phone Number", "தொலைபேசி எண்")}</span>
           <input
             type="tel"
-            placeholder="Enter phone number"
+            placeholder={tr("Enter phone number", "தொலைபேசி எண்ணை உள்ளிடவும்")}
             value={phoneNumber}
             onChange={(e) => {
               setPhoneNumber(e.target.value);
@@ -1921,22 +2191,29 @@ function UnauthorizedForm({
           {phoneError && <small className="field-error" style={{ color: "#ef4444", fontSize: "12px", marginTop: "4px", display: "block" }}>{phoneError}</small>}
         </label>
         <label className="field">
-          <span>{role === "cso" ? "CSO notes" : role === "warden" ? "Warden notes" : role === "staff" ? "Staff notes" : role === "supervisor" ? "Supervisor notes" : "Security notes"}</span>
-          <input placeholder="Optional operational notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <span>{role === "cso" ? "CSO notes" : role === "warden" ? tr("Warden notes", "காப்பாளர் குறிப்புகள்") : role === "staff" ? "Staff notes" : role === "supervisor" ? tr("Supervisor notes", "மேற்பார்வையாளர் குறிப்புகள்") : tr("Security notes", "பாதுகாப்பு குறிப்புகள்")}</span>
+          <VoiceCommentField
+            fieldId={`unauthorized-notes-${role}`}
+            as="input"
+            value={notes}
+            onChangeValue={setNotes}
+            placeholder={tr("Optional operational notes", "விருப்ப செயல்பாட்டு குறிப்புகள்")}
+          />
         </label>
       </div>
-      <Button onClick={handleSubmit} icon={<ShieldAlert size={17} />}>{(role === "supervisor" || role === "cso") ? "Record unauthorized event" : "Record & notify Campus Supervisor"}</Button>
+      <Button onClick={handleSubmit} icon={<ShieldAlert size={17} />}>{(role === "supervisor" || role === "cso") ? tr("Record unauthorized event", "அனுமதியற்ற நிகழ்வைப் பதிவு செய்") : tr("Record & notify Campus Supervisor", "பதிவு செய்து மேற்பார்வையாளருக்கு அனுப்பு")}</Button>
     </div>
   </>;
 }
 
 function Success({ go, role }: { go: (screen: Screen) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso" }) {
+  const { tr } = useLanguage();
   const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "supervisor" ? "Institution B Campus" : "Main Gate";
   return <div className="success-page">
-    <div className="success-symbol"><Check size={39} /></div><Status tone="green">ENTRY RECORDED</Status>
-    <h1>Person entered {location}</h1><p>The identity, access decision, officer confirmation, and time have been added to the audit log.</p>
-    <section className="success-receipt"><div><span>Recorded at</span><strong>10:42 AM · Today</strong></div><div><span>Location</span><strong>{location}</strong></div><div><span>Confirmed by</span><strong>{roleMeta[role].name}</strong></div><div><span>Log reference</span><strong>ENT-•••-4082</strong></div></section>
-    <Button onClick={() => go("scan")} icon={<ScanFace size={17} />}>Scan next person</Button><Button variant="secondary" onClick={() => go("home")}>Return to dashboard</Button>
+    <div className="success-symbol"><Check size={39} /></div><Status tone="green">{tr("ENTRY RECORDED", "நுழைவு பதிவு செய்யப்பட்டது")}</Status>
+    <h1>{tr(`Person entered ${location}`, `${location} வழியாக நபர் நுழைந்தார்`)}</h1><p>{tr("The identity, access decision, officer confirmation, and time have been added to the audit log.", "அடையாளம், அனுமதி முடிவு, அதிகாரி உறுதிப்படுத்தல் மற்றும் நேரம் தணிக்கைப் பதிவில் சேர்க்கப்பட்டன.")}</p>
+    <section className="success-receipt"><div><span>{tr("Recorded at", "பதிவு நேரம்")}</span><strong>{tr("10:42 AM · Today", "10:42 AM · இன்று")}</strong></div><div><span>{tr("Location", "இடம்")}</span><strong>{location}</strong></div><div><span>{tr("Confirmed by", "உறுதி செய்தவர்")}</span><strong>{roleMeta[role].name}</strong></div><div><span>{tr("Log reference", "பதிவு எண்")}</span><strong>ENT-•••-4082</strong></div></section>
+    <Button onClick={() => go("scan")} icon={<ScanFace size={17} />}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button><Button variant="secondary" onClick={() => go("home")}>{tr("Return to dashboard", "முகப்புக்குத் திரும்பு")}</Button>
   </div>;
 }
 
@@ -3156,6 +3433,7 @@ function AuditTable({
   fieldVisibility?: LogFieldVisibility;
   isUnauthorizedOnly?: boolean;
 }) {
+  const { isTamil, tr } = useLanguage();
   const [selected, setSelected] = useState<LogRecord | null>(null);
   const personCategory = selected?.personType === "Student" ? "Student" : selected?.personType === "Staff" ? "Staff" : selected?.personType === "Unauthorised" ? "Unauthorized person" : "Visitor";
   const authorizationStatus = selected?.decision === "Authorised" ? "Authorized" : selected?.decision;
@@ -3171,20 +3449,20 @@ function AuditTable({
     selected && isRowUnauthorized(selected, reviewFor(reviews, selected));
 
   return <>
-    {title && <div className="list-label">{rows.length} RECORDS · {title}</div>}
+    {title && <div className="list-label">{rows.length} {tr("RECORDS", "பதிவுகள்")} · {title}</div>}
     <div className="audit-table-wrap">
       {isUnauthorizedView ? (
         <table className="audit-table unauthorized-table">
           <thead>
             <tr>
-              <th>S.No</th>
-              <th>Name</th>
-              <th>Address</th>
-              <th>Contact Number</th>
-              <th>Location</th>
-              <th>Vehicle Number</th>
-              <th>Action Taken</th>
-              <th>Date &amp; Time</th>
+              <th>{tr("S.No", "வ.எண்")}</th>
+              <th>{tr("Name", "பெயர்")}</th>
+              <th>{tr("Address", "முகவரி")}</th>
+              <th>{tr("Contact Number", "தொலைபேசி எண்")}</th>
+              <th>{tr("Location", "இடம்")}</th>
+              <th>{tr("Vehicle Number", "வாகன எண்")}</th>
+              <th>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</th>
+              <th>{tr("Date & Time", "தேதி & நேரம்")}</th>
             </tr>
           </thead>
           <tbody>
@@ -3208,7 +3486,7 @@ function AuditTable({
                     <strong>{name}</strong>
                     {!plainNames && (
                       <div className="record-badges">
-                        <Status tone="red">Unauthorized</Status>
+                        <Status tone="red">{tr("Unauthorized", "அனுமதியற்றது")}</Status>
                       </div>
                     )}
                   </td>
@@ -3227,15 +3505,15 @@ function AuditTable({
         <table className="audit-table">
           <thead>
             <tr>
-              <th>S.No</th>
-              <th>Name</th>
-              <th>Reg No</th>
-              <th>Dept</th>
-              <th>Institute</th>
-              <th>Year</th>
-              <th>Category</th>
-              <th>Accommodation</th>
-              <th>Action Taken</th>
+              <th>{tr("S.No", "வ.எண்")}</th>
+              <th>{tr("Name", "பெயர்")}</th>
+              <th>{tr("Reg No", "பதிவு எண்")}</th>
+              <th>{tr("Dept", "துறை")}</th>
+              <th>{tr("Institute", "நிறுவனம்")}</th>
+              <th>{tr("Year", "ஆண்டு")}</th>
+              <th>{tr("Category", "வகை")}</th>
+              <th>{tr("Accommodation", "தங்குமிடம்")}</th>
+              <th>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</th>
             </tr>
           </thead>
           <tbody>
@@ -3260,12 +3538,12 @@ function AuditTable({
                     {!plainNames && (
                       <div className="record-badges">
                         {isUnauthRow ? (
-                          <Status tone="red">Unauthorized</Status>
+                          <Status tone="red">{tr("Unauthorized", "அனுமதியற்றது")}</Status>
                         ) : (
                           <>
-                            <Status tone={row.tone}>{row.event}</Status>
-                            <Status tone={category === "Authorized" || category === "Revoked" ? "green" : category === "Visitors" ? "amber" : "red"}>{category}</Status>
-                            <Status tone={reviewTone(rowReview.status)}>{rowReview.status}</Status>
+                            <Status tone={row.tone}>{translateStatusText(isTamil, row.event)}</Status>
+                            <Status tone={category === "Authorized" || category === "Revoked" ? "green" : category === "Visitors" ? "amber" : "red"}>{translateStatusText(isTamil, category)}</Status>
+                            <Status tone={reviewTone(rowReview.status)}>{translateStatusText(isTamil, rowReview.status)}</Status>
                           </>
                         )}
                       </div>
@@ -3275,7 +3553,7 @@ function AuditTable({
                   <td>{isUnauthRow ? "" : logValue(row.department)}</td>
                   <td>{isUnauthRow ? "" : logValue(row.institution)}</td>
                   <td>{isUnauthRow ? "" : logValue(row.year?.replace("Year ", ""))}</td>
-                  <td>{isUnauthRow ? "Unauthorized" : category}</td>
+                  <td>{isUnauthRow ? tr("Unauthorized", "அனுமதியற்றது") : translateStatusText(isTamil, category)}</td>
                   <td>{isUnauthRow ? "" : logValue(accommodationOf(row))}</td>
                   <td className="action-taken-cell" title={actionTakenText}>{actionTakenText}</td>
                 </tr>
@@ -3290,36 +3568,36 @@ function AuditTable({
         <div className="audit-profile-head">
           <div className="captured-photo small-capture">
             <CircleUserRound size={38} />
-            <span>{isRevoked ? "Entry capture" : `Entry capture · ${selected.time}`}</span>
+            <span>{isRevoked ? tr("Entry capture", "நுழைவுப் பதிவு") : `${tr("Entry capture", "நுழைவுப் பதிவு")} · ${selected.time}`}</span>
           </div>
           <div>
-            <span>{isSelectedUnauthorized ? "UNAUTHORIZED RECORD DETAILS" : `${personCategory.toUpperCase()} LOG DETAILS`}</span>
+            <span>{isSelectedUnauthorized ? tr("UNAUTHORIZED RECORD DETAILS", "அனுமதியற்ற பதிவு விவரங்கள்") : `${translatePersonCategory(isTamil, personCategory).toUpperCase()} ${tr("LOG DETAILS", "பதிவு விவரங்கள்")}`}</span>
             <h2>{isSelectedUnauthorized ? getUnauthorizedName(selected, reviews) : selected.name}</h2>
             {!isRevoked && !isSelectedUnauthorized && <p>{logValue(selected.id)} · {logValue(selected.institution)}</p>}
-            {isSelectedUnauthorized && <p><span className="status status-red">Unauthorized</span> · {getUnauthorizedLocation(selected, reviews)}</p>}
+            {isSelectedUnauthorized && <p><span className="status status-red">{tr("Unauthorized", "அனுமதியற்றது")}</span> · {getUnauthorizedLocation(selected, reviews)}</p>}
           </div>
-          <button onClick={() => setSelected(null)} aria-label="Close log details">
+          <button onClick={() => setSelected(null)} aria-label={tr("Close log details", "பதிவு விவரங்களை மூடு")}>
             <X size={18} />
           </button>
         </div>
 
         {!isRevoked && (
           <div className="audit-detail-section supervisor-review-highlight">
-            <div className="audit-detail-title">SUPERVISOR / CSO DECISION & ACTION TAKEN</div>
+            <div className="audit-detail-title">{tr("SUPERVISOR / CSO DECISION & ACTION TAKEN", "மேற்பார்வையாளர் / CSO முடிவு & நடவடிக்கை")}</div>
             <dl>
-              <div><dt>Current Verification Status</dt><dd><Status tone={reviewTone(review?.status || (isSelectedUnauthorized ? "Unauthorised" : "Pending Verification"))}>{review?.status || (isSelectedUnauthorized ? "Denied" : "Pending Verification")}</Status></dd></div>
-              <div><dt>Action Taken</dt><dd className="action-taken-detail"><strong>{isSelectedUnauthorized ? getUnauthorizedAction(reviews, selected) : getActionTaken(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Current Verification Status", "தற்போதைய சரிபார்ப்பு நிலை")}</dt><dd><Status tone={reviewTone(review?.status || (isSelectedUnauthorized ? "Unauthorised" : "Pending Verification"))}>{translateStatusText(isTamil, review?.status || (isSelectedUnauthorized ? "Denied" : "Pending Verification"))}</Status></dd></div>
+              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{isSelectedUnauthorized ? getUnauthorizedAction(reviews, selected) : getActionTaken(reviews, selected)}</strong></dd></div>
               {(() => {
                 const dec = getDecisionDetails(reviews, selected);
                 if (dec) {
                   return (
                     <>
-                      <div><dt>Decision Made By</dt><dd>{dec.actor} ({dec.role} · {dec.actorNumber})</dd></div>
-                      <div><dt>Decision Date & Time</dt><dd>{dec.timestamp}</dd></div>
+                      <div><dt>{tr("Decision Made By", "முடிவெடுத்தவர்")}</dt><dd>{dec.actor} ({dec.role} · {dec.actorNumber})</dd></div>
+                      <div><dt>{tr("Decision Date & Time", "முடிவு தேதி & நேரம்")}</dt><dd>{dec.timestamp}</dd></div>
                     </>
                   );
                 }
-                return <div><dt>Decision Status</dt><dd>{isSelectedUnauthorized ? "Logged / Pending Review" : "Pending Review"}</dd></div>;
+                return <div><dt>{tr("Decision Status", "முடிவு நிலை")}</dt><dd>{isSelectedUnauthorized ? tr("Logged / Pending Review", "பதிவு செய்யப்பட்டது / மதிப்பாய்வு நிலுவையில்") : tr("Pending Review", "மதிப்பாய்வு நிலுவையில்")}</dd></div>;
               })()}
             </dl>
           </div>
@@ -3328,16 +3606,16 @@ function AuditTable({
         {isRevoked && (
           <>
             <div className="audit-detail-section">
-              <div className="audit-detail-title">VISIT DETAILS</div>
+              <div className="audit-detail-title">{tr("VISIT DETAILS", "வருகை விவரங்கள்")}</div>
               <dl>
-                <div><dt>Reason to visit</dt><dd>{selected.visitPurpose ?? selected.guardNotes ?? "Not recorded"}</dd></div>
-                {selected.hostName && <div><dt>Person to meet</dt><dd>{selected.hostName}</dd></div>}
+                <div><dt>{tr("Reason to visit", "வருகையின் காரணம்")}</dt><dd>{selected.visitPurpose ?? selected.guardNotes ?? tr("Not recorded", "பதிவு செய்யப்படவில்லை")}</dd></div>
+                {selected.hostName && <div><dt>{tr("Person to meet", "சந்திக்க வேண்டிய நபர்")}</dt><dd>{selected.hostName}</dd></div>}
               </dl>
             </div>
             <div className="audit-detail-section revocation-details revoked-priority">
-              <div className="audit-detail-title">REVOCATION DETAILS</div>
+              <div className="audit-detail-title">{tr("REVOCATION DETAILS", "ரத்து விவரங்கள்")}</div>
               <dl>
-                <div><dt>Reason for revocation by supervisor</dt><dd>{revocation?.reason ?? "Not recorded"}</dd></div>
+                <div><dt>{tr("Reason for revocation by supervisor", "மேற்பார்வையாளர் ரத்து செய்த காரணம்")}</dt><dd>{revocation?.reason ?? tr("Not recorded", "பதிவு செய்யப்படவில்லை")}</dd></div>
               </dl>
             </div>
           </>
@@ -3345,94 +3623,94 @@ function AuditTable({
 
         {isSelectedUnauthorized ? (
           <div className="audit-detail-section unauthorized-detail-section">
-            <div className="audit-detail-title">UNAUTHORIZED RECORD INFORMATION</div>
+            <div className="audit-detail-title">{tr("UNAUTHORIZED RECORD INFORMATION", "அனுமதியற்ற பதிவு விவரம்")}</div>
             <dl>
-              <div><dt>S.No</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
-              <div><dt>Name</dt><dd><strong>{getUnauthorizedName(selected, reviews)}</strong></dd></div>
-              <div><dt>Address</dt><dd>{getUnauthorizedAddress(selected, reviews)}</dd></div>
-              <div><dt>Contact Number</dt><dd>{getUnauthorizedContact(selected, reviews)}</dd></div>
-              <div><dt>Location</dt><dd>{getUnauthorizedLocation(selected, reviews)}</dd></div>
-              <div><dt>Vehicle Number</dt><dd>{getUnauthorizedVehicle(selected, reviews)}</dd></div>
-              <div><dt>Date &amp; Time</dt><dd>{getUnauthorizedDateTime(selected, reviews)}</dd></div>
-              <div><dt>Action Taken</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
-              <div><dt>Assigned Gate / Location</dt><dd>{selected.block}</dd></div>
-              <div><dt>Security Guard / Officer</dt><dd>{selected.guard ? `${selected.guard} (${selected.guardNumber || "SG"})` : "Security Officer"}</dd></div>
-              {selected.guardNotes && <div><dt>Security Guard Notes</dt><dd>{selected.guardNotes}</dd></div>}
-              {selected.logId && <div><dt>Incident ID</dt><dd>{selected.logId}</dd></div>}
+              <div><dt>{tr("S.No", "வ.எண்")}</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
+              <div><dt>{tr("Name", "பெயர்")}</dt><dd><strong>{getUnauthorizedName(selected, reviews)}</strong></dd></div>
+              <div><dt>{tr("Address", "முகவரி")}</dt><dd>{getUnauthorizedAddress(selected, reviews)}</dd></div>
+              <div><dt>{tr("Contact Number", "தொலைபேசி எண்")}</dt><dd>{getUnauthorizedContact(selected, reviews)}</dd></div>
+              <div><dt>{tr("Location", "இடம்")}</dt><dd>{getUnauthorizedLocation(selected, reviews)}</dd></div>
+              <div><dt>{tr("Vehicle Number", "வாகன எண்")}</dt><dd>{getUnauthorizedVehicle(selected, reviews)}</dd></div>
+              <div><dt>{tr("Date & Time", "தேதி & நேரம்")}</dt><dd>{getUnauthorizedDateTime(selected, reviews)}</dd></div>
+              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block}</dd></div>
+              <div><dt>{tr("Security Guard / Officer", "பாதுகாப்பு காவலர் / அதிகாரி")}</dt><dd>{selected.guard ? `${selected.guard} (${selected.guardNumber || "SG"})` : "Security Officer"}</dd></div>
+              {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
+              {selected.logId && <div><dt>{tr("Incident ID", "சம்பவ எண்")}</dt><dd>{selected.logId}</dd></div>}
             </dl>
           </div>
         ) : !isRevoked ? (
           <div className="audit-detail-section">
-            <div className="audit-detail-title">{personCategory.toUpperCase()} DETAILS</div>
+            <div className="audit-detail-title">{translatePersonCategory(isTamil, personCategory).toUpperCase()} {tr("DETAILS", "விவரங்கள்")}</div>
             <dl>
-              <div><dt>S.No</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
-              {!isRevoked && (fieldVisibility.name !== false) && <div><dt>Name</dt><dd>{logValue(selected.name)}</dd></div>}
-              {selected.id && logValue(selected.id) !== "-" && (fieldVisibility.registerNumber !== false) && <div><dt>{selected.personType === "Student" ? "Register number" : "ID number"}</dt><dd>{selected.id}</dd></div>}
-              {selected.rollNumber && <div><dt>Roll number</dt><dd>{selected.rollNumber}</dd></div>}
-              {selected.department && logValue(selected.department) !== "-" && (fieldVisibility.department !== false) && <div><dt>Department</dt><dd>{selected.department}</dd></div>}
-              {knownInstitution && (fieldVisibility.institute !== false) && <div><dt>Institute</dt><dd>{selected.institution}</dd></div>}
-              {selected.year && (fieldVisibility.year !== false) && <div><dt>Year</dt><dd>{selected.year.replace("Year ", "")}</dd></div>}
-              {selected.batch && (fieldVisibility.batch !== false) && <div><dt>Batch</dt><dd>{selected.batch}</dd></div>}
-              <div><dt>Category</dt><dd>{recordCategory(reviews, selected)}</dd></div>
-              {accommodationOf(selected) && (fieldVisibility.accommodationType !== false) && <div><dt>Accommodation</dt><dd>{accommodationOf(selected)}</dd></div>}
-              {selected.hostName && <div><dt>Person to meet</dt><dd>{selected.hostName}</dd></div>}
-              {!isRevoked && selected.visitPurpose && <div><dt>Purpose of visit</dt><dd>{selected.visitPurpose}</dd></div>}
-              {selected.phoneNumber && <div><dt>Phone number</dt><dd>{selected.phoneNumber}</dd></div>}
-              {selected.hostel && (fieldVisibility.hostelName !== false) && <div><dt>Hostel</dt><dd>{selected.hostel}</dd></div>}
-              {selected.room && (fieldVisibility.roomNumber !== false) && <div><dt>Room</dt><dd>{selected.room}</dd></div>}
-              {selected.transport && (fieldVisibility.transportationType !== false) && <div><dt>Transport</dt><dd>{selected.transport}</dd></div>}
-              {selected.pickup && (fieldVisibility.boardingPoint !== false) && <div><dt>Pickup point</dt><dd>{selected.pickup}</dd></div>}
-              {selected.routeNumber && (fieldVisibility.routeNumber !== false) && <div><dt>Route number</dt><dd>{selected.routeNumber}</dd></div>}
-              {selected.vehicleNumber && (fieldVisibility.vehicleNumber !== false) && <div><dt>Vehicle number</dt><dd>{selected.vehicleNumber}</dd></div>}
-              {!isRevoked && selected.guardNotes && <div><dt>Reason</dt><dd>{selected.guardNotes}</dd></div>}
-              {isRevoked && revocation && <><div><dt>Revoked by</dt><dd>{revocation.actor} · {revocation.actorNumber}</dd></div><div><dt>Revoked at</dt><dd>{revocation.timestamp}</dd></div></>}
+              <div><dt>{tr("S.No", "வ.எண்")}</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
+              {!isRevoked && (fieldVisibility.name !== false) && <div><dt>{tr("Name", "பெயர்")}</dt><dd>{logValue(selected.name)}</dd></div>}
+              {selected.id && logValue(selected.id) !== "-" && (fieldVisibility.registerNumber !== false) && <div><dt>{selected.personType === "Student" ? tr("Register number", "பதிவு எண்") : tr("ID number", "அடையாள எண்")}</dt><dd>{selected.id}</dd></div>}
+              {selected.rollNumber && <div><dt>{tr("Roll number", "வரிசை எண்")}</dt><dd>{selected.rollNumber}</dd></div>}
+              {selected.department && logValue(selected.department) !== "-" && (fieldVisibility.department !== false) && <div><dt>{tr("Department", "துறை")}</dt><dd>{selected.department}</dd></div>}
+              {knownInstitution && (fieldVisibility.institute !== false) && <div><dt>{tr("Institute", "நிறுவனம்")}</dt><dd>{selected.institution}</dd></div>}
+              {selected.year && (fieldVisibility.year !== false) && <div><dt>{tr("Year", "ஆண்டு")}</dt><dd>{selected.year.replace("Year ", "")}</dd></div>}
+              {selected.batch && (fieldVisibility.batch !== false) && <div><dt>{tr("Batch", "தொகுதி")}</dt><dd>{selected.batch}</dd></div>}
+              <div><dt>{tr("Category", "வகை")}</dt><dd>{translateStatusText(isTamil, recordCategory(reviews, selected))}</dd></div>
+              {accommodationOf(selected) && (fieldVisibility.accommodationType !== false) && <div><dt>{tr("Accommodation", "தங்குமிடம்")}</dt><dd>{accommodationOf(selected)}</dd></div>}
+              {selected.hostName && <div><dt>{tr("Person to meet", "சந்திக்க வேண்டிய நபர்")}</dt><dd>{selected.hostName}</dd></div>}
+              {!isRevoked && selected.visitPurpose && <div><dt>{tr("Purpose of visit", "வருகையின் நோக்கம்")}</dt><dd>{selected.visitPurpose}</dd></div>}
+              {selected.phoneNumber && <div><dt>{tr("Phone number", "தொலைபேசி எண்")}</dt><dd>{selected.phoneNumber}</dd></div>}
+              {selected.hostel && (fieldVisibility.hostelName !== false) && <div><dt>{tr("Hostel", "விடுதி")}</dt><dd>{selected.hostel}</dd></div>}
+              {selected.room && (fieldVisibility.roomNumber !== false) && <div><dt>{tr("Room", "அறை")}</dt><dd>{selected.room}</dd></div>}
+              {selected.transport && (fieldVisibility.transportationType !== false) && <div><dt>{tr("Transport", "போக்குவரத்து")}</dt><dd>{selected.transport}</dd></div>}
+              {selected.pickup && (fieldVisibility.boardingPoint !== false) && <div><dt>{tr("Pickup point", "ஏறும் இடம்")}</dt><dd>{selected.pickup}</dd></div>}
+              {selected.routeNumber && (fieldVisibility.routeNumber !== false) && <div><dt>{tr("Route number", "வழி எண்")}</dt><dd>{selected.routeNumber}</dd></div>}
+              {selected.vehicleNumber && (fieldVisibility.vehicleNumber !== false) && <div><dt>{tr("Vehicle number", "வாகன எண்")}</dt><dd>{selected.vehicleNumber}</dd></div>}
+              {!isRevoked && selected.guardNotes && <div><dt>{tr("Reason", "காரணம்")}</dt><dd>{selected.guardNotes}</dd></div>}
+              {isRevoked && revocation && <><div><dt>{tr("Revoked by", "ரத்து செய்தவர்")}</dt><dd>{revocation.actor} · {revocation.actorNumber}</dd></div><div><dt>{tr("Revoked at", "ரத்து செய்யப்பட்ட நேரம்")}</dt><dd>{revocation.timestamp}</dd></div></>}
             </dl>
           </div>
         ) : null}
 
         {!isRevoked && revocation && (
           <div className="audit-detail-section revocation-details">
-            <div className="audit-detail-title">REVOCATION DETAILS</div>
+            <div className="audit-detail-title">{tr("REVOCATION DETAILS", "ரத்து விவரங்கள்")}</div>
             <dl>
-              <div><dt>Reason <b>*</b></dt><dd>{revocation.reason}</dd></div>
-              <div><dt>Supervisor comments</dt><dd>{revocation.reason}</dd></div>
-              <div><dt>Revoked by</dt><dd>{revocation.actor} · {revocation.actorNumber}</dd></div>
-              <div><dt>Revoked at</dt><dd>{revocation.timestamp}</dd></div>
+              <div><dt>{tr("Reason", "காரணம்")} <b>*</b></dt><dd>{revocation.reason}</dd></div>
+              <div><dt>{tr("Supervisor comments", "மேற்பார்வையாளர் கருத்துகள்")}</dt><dd>{revocation.reason}</dd></div>
+              <div><dt>{tr("Revoked by", "ரத்து செய்தவர்")}</dt><dd>{revocation.actor} · {revocation.actorNumber}</dd></div>
+              <div><dt>{tr("Revoked at", "ரத்து செய்யப்பட்ட நேரம்")}</dt><dd>{revocation.timestamp}</dd></div>
             </dl>
           </div>
         )}
 
         {!isRevoked && !isSelectedUnauthorized && !hideCommonInfo && (
           <div className="audit-detail-section">
-            <div className="audit-detail-title">ORIGINAL SECURITY EVENT</div>
+            <div className="audit-detail-title">{tr("ORIGINAL SECURITY EVENT", "அசல் பாதுகாப்பு நிகழ்வு")}</div>
             <dl>
-              {selected.logId && <div><dt>Log ID / Reference Number</dt><dd>{selected.logId}</dd></div>}
-              <div><dt>Person Category</dt><dd>{personCategory}</dd></div>
-              <div><dt>Original Event Category</dt><dd>{selected.accessCategory}</dd></div>
-              <div><dt>Security Decision</dt><dd>{authorizationStatus}</dd></div>
-              <div><dt>Entry or Exit Event</dt><dd>{selected.event}</dd></div>
-              <div><dt>Date</dt><dd>{selected.dateTime.slice(0, 10)}</dd></div>
-              <div><dt>Timestamp</dt><dd>{selected.dateTime.replace("T", " ")}</dd></div>
-              {knownInstitution && <div><dt>Institution</dt><dd>{selected.institution}</dd></div>}
-              <div><dt>Assigned Gate / Location</dt><dd>{selected.block} · {knownInstitution ? selected.institution : "Institution B"}</dd></div>
-              <div><dt>Security Name / Number</dt><dd>{recordedBy}</dd></div>
-              {selected.guardNotes && <div><dt>Security Guard Notes</dt><dd>{selected.guardNotes}</dd></div>}
+              {selected.logId && <div><dt>{tr("Log ID / Reference Number", "பதிவு எண் / குறிப்பு எண்")}</dt><dd>{selected.logId}</dd></div>}
+              <div><dt>{tr("Person Category", "நபர் வகை")}</dt><dd>{translatePersonCategory(isTamil, personCategory)}</dd></div>
+              <div><dt>{tr("Original Event Category", "அசல் நிகழ்வு வகை")}</dt><dd>{translateStatusText(isTamil, selected.accessCategory)}</dd></div>
+              <div><dt>{tr("Security Decision", "பாதுகாப்பு முடிவு")}</dt><dd>{translateStatusText(isTamil, authorizationStatus || "")}</dd></div>
+              <div><dt>{tr("Entry or Exit Event", "நுழைவு அல்லது வெளியேற்ற நிகழ்வு")}</dt><dd>{translateStatusText(isTamil, selected.event)}</dd></div>
+              <div><dt>{tr("Date", "தேதி")}</dt><dd>{selected.dateTime.slice(0, 10)}</dd></div>
+              <div><dt>{tr("Timestamp", "நேர முத்திரை")}</dt><dd>{selected.dateTime.replace("T", " ")}</dd></div>
+              {knownInstitution && <div><dt>{tr("Institution", "நிறுவனம்")}</dt><dd>{selected.institution}</dd></div>}
+              <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block} · {knownInstitution ? selected.institution : "Institution B"}</dd></div>
+              <div><dt>{tr("Security Name / Number", "காவலர் பெயர் / எண்")}</dt><dd>{recordedBy}</dd></div>
+              {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
             </dl>
           </div>
         )}
 
         {!isRevoked && review && (review.status !== "Pending Verification" || selected.accessCategory === "Unauthorized") && (
           <div className="audit-detail-section">
-            <div className="audit-detail-title">SUPERVISOR REVIEW & AUDIT HISTORY</div>
+            <div className="audit-detail-title">{tr("SUPERVISOR REVIEW & AUDIT HISTORY", "மேற்பார்வையாளர் மதிப்பாய்வு & தணிக்கை வரலாறு")}</div>
             <div className="review-current">
-              <span>Current verification status</span>
-              <Status tone={reviewTone(review.status)}>{review.status}</Status>
+              <span>{tr("Current verification status", "தற்போதைய சரிபார்ப்பு நிலை")}</span>
+              <Status tone={reviewTone(review.status)}>{translateStatusText(isTamil, review.status)}</Status>
             </div>
             <div className="history-list">
               <div>
                 <i><Shield size={13} /></i>
                 <p>
-                  <strong>Original event created</strong>
+                  <strong>{tr("Original event created", "அசல் நிகழ்வு உருவாக்கப்பட்டது")}</strong>
                   <span>{selected.guard} · {selected.guardNumber}</span>
                   <small>{selected.dateTime.replace("T", " ")} · {selected.block}</small>
                 </p>
@@ -3443,11 +3721,11 @@ function AuditTable({
                     {action.type === "Verified" || action.type === "Revoked" ? <Check size={13} /> : <ShieldAlert size={13} />}
                   </i>
                   <p>
-                    <strong>Record {action.type.toLowerCase()}</strong>
+                    <strong>{tr(`Record ${action.type.toLowerCase()}`, `பதிவு ${translateStatusText(isTamil, action.type)}`)}</strong>
                     <span>{action.actor} · {action.actorNumber}</span>
                     <small>
                       {action.timestamp}
-                      {action.action_taken ? ` · Action Taken: ${action.action_taken}` : action.reason ? ` · Reason: ${action.reason}` : ""}
+                      {action.action_taken ? ` · ${tr("Action Taken", "நடவடிக்கை")}: ${action.action_taken}` : action.reason ? ` · ${tr("Reason", "காரணம்")}: ${action.reason}` : ""}
                     </small>
                   </p>
                 </div>
@@ -3455,7 +3733,7 @@ function AuditTable({
             </div>
           </div>
         )}
-        {!isRevoked && <div className="capture-note"><Camera size={14} />Photograph captured with this log record.</div>}
+        {!isRevoked && <div className="capture-note"><Camera size={14} />{tr("Photograph captured with this log record.", "இந்தப் பதிவுடன் புகைப்படம் எடுக்கப்பட்டது.")}</div>}
       </section>
     )}
   </>;
@@ -3506,54 +3784,55 @@ function OfficerDetailView({
   allScans: LogRecord[];
   onBack: () => void;
 }) {
+  const { isTamil, tr } = useLanguage();
   const officerWorklogs = allRows.filter(item => item.name === officer.name);
   const officerScans = allScans.filter(row => row.guard === officer.name);
   const initials = officer.name.split(" ").map(part => part[0]).join("");
 
   return <>
-    <TopBar title="Officer details" subtitle="Worklog & scan activity" back={onBack} />
+    <TopBar title={tr("Officer details", "அதிகாரி விவரங்கள்")} subtitle={tr("Worklog & scan activity", "பணிப் பதிவு & ஸ்கேன் செயல்பாடு")} back={onBack} />
     <div className="page-content">
       <section className="officer-detail-head">
         <div className="person-avatar">{initials}</div>
         <div>
-          <span>OFFICER PROFILE</span>
+          <span>{tr("OFFICER PROFILE", "அதிகாரி சுயவிவரம்")}</span>
           <h1>{officer.name}</h1>
-          <p>{officer.designation} · {officer.institution}</p>
+          <p>{translateDesignation(isTamil, officer.designation)} · {officer.institution}</p>
         </div>
-        <Status tone="green">Active</Status>
+        <Status tone="green">{tr("Active", "செயலில்")}</Status>
       </section>
       <div className="officer-scan-stats">
-        <div><strong>{officerScans.length}</strong><span>Total scans performed</span></div>
-        <div><strong>{officerScans.filter(row => row.accessCategory === "Authorized").length}</strong><span>Authorized detected</span></div>
-        <div><strong>{officerScans.filter(row => row.accessCategory === "Unauthorized").length}</strong><span>Unauthorized detected</span></div>
+        <div><strong>{officerScans.length}</strong><span>{tr("Total scans performed", "மொத்த ஸ்கேன்கள்")}</span></div>
+        <div><strong>{officerScans.filter(row => row.accessCategory === "Authorized").length}</strong><span>{tr("Authorized detected", "அங்கீகரிக்கப்பட்டவை")}</span></div>
+        <div><strong>{officerScans.filter(row => row.accessCategory === "Unauthorized").length}</strong><span>{tr("Unauthorized detected", "அனுமதியற்றவை")}</span></div>
       </div>
       <section className="info-card officer-info">
-        <div className="card-kicker"><IdCard size={15} />OFFICER DETAILS</div>
+        <div className="card-kicker"><IdCard size={15} />{tr("OFFICER DETAILS", "அதிகாரி விவரங்கள்")}</div>
         <dl>
-          <div><dt>Name</dt><dd>{officer.name}</dd></div>
-          <div><dt>Officer ID</dt><dd>{officer.officerId}</dd></div>
-          <div><dt>Designation</dt><dd>{officer.designation}</dd></div>
-          <div><dt>Institution</dt><dd>{officer.institution}</dd></div>
-          <div><dt>Email</dt><dd>{officer.email}</dd></div>
+          <div><dt>{tr("Name", "பெயர்")}</dt><dd>{officer.name}</dd></div>
+          <div><dt>{tr("Officer ID", "அதிகாரி எண்")}</dt><dd>{officer.officerId}</dd></div>
+          <div><dt>{tr("Designation", "பதவி")}</dt><dd>{translateDesignation(isTamil, officer.designation)}</dd></div>
+          <div><dt>{tr("Institution", "நிறுவனம்")}</dt><dd>{officer.institution}</dd></div>
+          <div><dt>{tr("Email", "மின்னஞ்சல்")}</dt><dd>{officer.email}</dd></div>
         </dl>
       </section>
-      <div className="list-label">WORKLOG HISTORY</div>
+      <div className="list-label">{tr("WORKLOG HISTORY", "பணிப் பதிவு வரலாறு")}</div>
       <div className="login-event-list worklog-list officer-history">
         {officerWorklogs.map((item, index) => (
           <article key={`${item.name}${item.day}${index}`}>
             <div className="login-dot"><FileClock size={16} /></div>
             <div className="worklog-person">
               <strong>{item.day}</strong>
-              <span>{item.designation} · {item.institution}</span>
-              <small>{formatDuration(item.durationMinutes)} logged</small>
+              <span>{translateDesignation(isTamil, item.designation)} · {item.institution}</span>
+              <small>{formatDuration(item.durationMinutes)} {tr("logged", "பதிவு")}</small>
             </div>
             <div className="worklog-times">
-              <div><span>Duration</span><strong>{formatDuration(item.durationMinutes)}</strong></div>
+              <div><span>{tr("Duration", "கால அளவு")}</span><strong>{formatDuration(item.durationMinutes)}</strong></div>
             </div>
           </article>
         ))}
       </div>
-      <div className="list-label officer-scan-label">SCAN RECORDS</div>
+      <div className="list-label officer-scan-label">{tr("SCAN RECORDS", "ஸ்கேன் பதிவுகள்")}</div>
       <div className="officer-scan-list">
         {officerScans.map(record => (
           <article key={recordKey(record)}>
@@ -3563,10 +3842,10 @@ function OfficerDetailView({
             <div>
               <strong>{record.name}</strong>
               <span>{record.dateTime.replace("T", " ")} · {record.block}</span>
-              <small>{record.id === "Not available" ? "Identity unavailable" : record.id}</small>
+              <small>{record.id === "Not available" ? tr("Identity unavailable", "அடையாளம் இல்லை") : record.id}</small>
             </div>
             <Status tone={record.accessCategory === "Unauthorized" ? "red" : record.accessCategory === "Authorized" ? "green" : "amber"}>
-              {record.accessCategory}
+              {translateStatusText(isTamil, record.accessCategory)}
             </Status>
           </article>
         ))}
@@ -3574,8 +3853,8 @@ function OfficerDetailView({
       {officerScans.length === 0 && (
         <div className="empty-state compact-empty">
           <ScanFace size={25} />
-          <strong>No scan records</strong>
-          <span>No scans are assigned to this officer in the current records.</span>
+          <strong>{tr("No scan records", "ஸ்கேன் பதிவுகள் இல்லை")}</strong>
+          <span>{tr("No scans are assigned to this officer in the current records.", "தற்போதைய பதிவுகளில் இந்த அதிகாரிக்கு ஸ்கேன்கள் இல்லை.")}</span>
         </div>
       )}
     </div>
@@ -3591,17 +3870,18 @@ function SecurityWorklogTable({
   scans: LogRecord[];
   onSelectOfficer: (name: string) => void;
 }) {
+  const { isTamil, tr } = useLanguage();
   return (
     <div className="worklog-table-wrap">
       <table className="worklog-table">
         <thead>
           <tr>
-            <th>S.No</th>
-            <th>Name</th>
-            <th>Designation</th>
-            <th>Scans</th>
-            <th>Authorized</th>
-            <th>Unauthorized</th>
+            <th>{tr("S.No", "வ.எண்")}</th>
+            <th>{tr("Name", "பெயர்")}</th>
+            <th>{tr("Designation", "பதவி")}</th>
+            <th>{tr("Scans", "ஸ்கேன்கள்")}</th>
+            <th>{tr("Authorized", "அங்கீகரிக்கப்பட்டவை")}</th>
+            <th>{tr("Unauthorized", "அனுமதியற்றவை")}</th>
           </tr>
         </thead>
         <tbody>
@@ -3617,7 +3897,7 @@ function SecurityWorklogTable({
                 </td>
                 <td>
                   <span className={`designation-badge designation-${item.designation.toLowerCase().replace(" ", "-")}`}>
-                    {item.designation}
+                    {translateDesignation(isTamil, item.designation)}
                   </span>
                 </td>
                 <td><strong>{officerScans.length}</strong></td>
@@ -3647,6 +3927,7 @@ function UnauthorisedEntriesTable({
   rows: LogRecord[];
   reviews: Record<string, ReviewRecord>;
 }) {
+  const { isTamil, tr } = useLanguage();
   const [selected, setSelected] = useState<LogRecord | null>(null);
 
   const getStatus = (row: LogRecord) => {
@@ -3675,14 +3956,14 @@ function UnauthorisedEntriesTable({
         <table className="audit-table unauthorized-table supervisor-audit-table">
           <thead>
             <tr>
-              <th>S.No</th>
-              <th>Name</th>
-              <th>Address</th>
-              <th>Contact Number</th>
-              <th>Location</th>
-              <th>Vehicle Number</th>
-              <th>Action Taken</th>
-              <th>Date &amp; Time</th>
+              <th>{tr("S.No", "வ.எண்")}</th>
+              <th>{tr("Name", "பெயர்")}</th>
+              <th>{tr("Address", "முகவரி")}</th>
+              <th>{tr("Contact Number", "தொலைபேசி எண்")}</th>
+              <th>{tr("Location", "இடம்")}</th>
+              <th>{tr("Vehicle Number", "வாகன எண்")}</th>
+              <th>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</th>
+              <th>{tr("Date & Time", "தேதி & நேரம்")}</th>
             </tr>
           </thead>
           <tbody>
@@ -3705,7 +3986,7 @@ function UnauthorisedEntriesTable({
                   <td>
                     <strong>{name}</strong>
                     <div className="record-badges">
-                      <Status tone="red">Unauthorized</Status>
+                      <Status tone="red">{tr("Unauthorized", "அனுமதியற்றது")}</Status>
                     </div>
                   </td>
                   <td title={address}>{address}</td>
@@ -3724,50 +4005,50 @@ function UnauthorisedEntriesTable({
         <section className="audit-profile supervisor-log-details log-details-panel">
           <div className="supervisor-log-details-head">
             <div>
-              <span>UNAUTHORIZED RECORD DETAILS</span>
+              <span>{tr("UNAUTHORIZED RECORD DETAILS", "அனுமதியற்ற பதிவு விவரங்கள்")}</span>
               <h2>{getUnauthorizedName(selected, reviews)}</h2>
-              <p><span className="status status-red">Unauthorized</span> · {getUnauthorizedLocation(selected, reviews)}</p>
+              <p><span className="status status-red">{tr("Unauthorized", "அனுமதியற்றது")}</span> · {getUnauthorizedLocation(selected, reviews)}</p>
             </div>
-            <button onClick={() => setSelected(null)} aria-label="Close log details">
+            <button onClick={() => setSelected(null)} aria-label={tr("Close log details", "பதிவு விவரங்களை மூடு")}>
               <X size={18} />
             </button>
           </div>
 
           <div className="audit-detail-section supervisor-review-highlight">
-            <div className="audit-detail-title">SUPERVISOR / CSO DECISION & ACTION TAKEN</div>
+            <div className="audit-detail-title">{tr("SUPERVISOR / CSO DECISION & ACTION TAKEN", "மேற்பார்வையாளர் / CSO முடிவு & நடவடிக்கை")}</div>
             <dl>
-              <div><dt>Verification Decision</dt><dd><Status tone={getStatus(selected).tone}>{getStatus(selected).label}</Status></dd></div>
-              <div><dt>Action Taken</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Verification Decision", "சரிபார்ப்பு முடிவு")}</dt><dd><Status tone={getStatus(selected).tone}>{translateStatusText(isTamil, getStatus(selected).label)}</Status></dd></div>
+              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
               {(() => {
                 const dec = getDecisionDetails(reviews, selected);
                 if (dec) {
                   return (
                     <>
-                      <div><dt>Decision Made By</dt><dd>{dec.actor} ({dec.role} · {dec.actorNumber})</dd></div>
-                      <div><dt>Decision Date & Time</dt><dd>{dec.timestamp}</dd></div>
+                      <div><dt>{tr("Decision Made By", "முடிவெடுத்தவர்")}</dt><dd>{dec.actor} ({dec.role} · {dec.actorNumber})</dd></div>
+                      <div><dt>{tr("Decision Date & Time", "முடிவு தேதி & நேரம்")}</dt><dd>{dec.timestamp}</dd></div>
                     </>
                   );
                 }
-                return <div><dt>Decision Status</dt><dd>Pending Review</dd></div>;
+                return <div><dt>{tr("Decision Status", "முடிவு நிலை")}</dt><dd>{tr("Pending Review", "மதிப்பாய்வு நிலுவையில்")}</dd></div>;
               })()}
             </dl>
           </div>
 
           <div className="audit-detail-section unauthorized-detail-section">
-            <div className="audit-detail-title">UNAUTHORIZED RECORD INFORMATION</div>
+            <div className="audit-detail-title">{tr("UNAUTHORIZED RECORD INFORMATION", "அனுமதியற்ற பதிவு விவரம்")}</div>
             <dl>
-              <div><dt>S.No</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
-              <div><dt>Name</dt><dd><strong>{getUnauthorizedName(selected, reviews)}</strong></dd></div>
-              <div><dt>Address</dt><dd>{getUnauthorizedAddress(selected, reviews)}</dd></div>
-              <div><dt>Contact Number</dt><dd>{getUnauthorizedContact(selected, reviews)}</dd></div>
-              <div><dt>Location</dt><dd>{getUnauthorizedLocation(selected, reviews)}</dd></div>
-              <div><dt>Vehicle Number</dt><dd>{getUnauthorizedVehicle(selected, reviews)}</dd></div>
-              <div><dt>Date &amp; Time</dt><dd>{getUnauthorizedDateTime(selected, reviews)}</dd></div>
-              <div><dt>Action Taken</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
-              <div><dt>Assigned Gate / Location</dt><dd>{selected.block}</dd></div>
-              <div><dt>Security Guard / Officer</dt><dd>{selected.guard ? `${selected.guard} (${selected.guardNumber || "SG"})` : "Security Officer"}</dd></div>
-              {selected.guardNotes && <div><dt>Security Guard Notes</dt><dd>{selected.guardNotes}</dd></div>}
-              {selected.logId && <div><dt>Incident ID</dt><dd>{selected.logId}</dd></div>}
+              <div><dt>{tr("S.No", "வ.எண்")}</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
+              <div><dt>{tr("Name", "பெயர்")}</dt><dd><strong>{getUnauthorizedName(selected, reviews)}</strong></dd></div>
+              <div><dt>{tr("Address", "முகவரி")}</dt><dd>{getUnauthorizedAddress(selected, reviews)}</dd></div>
+              <div><dt>{tr("Contact Number", "தொலைபேசி எண்")}</dt><dd>{getUnauthorizedContact(selected, reviews)}</dd></div>
+              <div><dt>{tr("Location", "இடம்")}</dt><dd>{getUnauthorizedLocation(selected, reviews)}</dd></div>
+              <div><dt>{tr("Vehicle Number", "வாகன எண்")}</dt><dd>{getUnauthorizedVehicle(selected, reviews)}</dd></div>
+              <div><dt>{tr("Date & Time", "தேதி & நேரம்")}</dt><dd>{getUnauthorizedDateTime(selected, reviews)}</dd></div>
+              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block}</dd></div>
+              <div><dt>{tr("Security Guard / Officer", "பாதுகாப்பு காவலர் / அதிகாரி")}</dt><dd>{selected.guard ? `${selected.guard} (${selected.guardNumber || "SG"})` : "Security Officer"}</dd></div>
+              {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
+              {selected.logId && <div><dt>{tr("Incident ID", "சம்பவ எண்")}</dt><dd>{selected.logId}</dd></div>}
             </dl>
           </div>
         </section>
@@ -3777,6 +4058,7 @@ function UnauthorisedEntriesTable({
 }
 
 function SupervisorHome({ go, reviews, logs }: { go: (screen: Screen) => void; reviews?: Record<string, ReviewRecord>; logs?: LogRecord[] }) {
+  const { tr } = useLanguage();
   const currentLogs = logs ?? logRows;
   const localCount = currentLogs.filter(row => {
     if (row.accessCategory !== "Unauthorized") return false;
@@ -3804,15 +4086,15 @@ function SupervisorHome({ go, reviews, logs }: { go: (screen: Screen) => void; r
   }, [localCount]);
 
   return <>
-    <TopBar title="Campus Secure" subtitle="Campus Supervisor Portal" action={<Status tone="green">Live</Status>} />
+    <TopBar title="Campus Secure" subtitle={tr("Campus Supervisor Portal", "வளாக மேற்பார்வையாளர் தளம்")} action={<Status tone="green">{tr("Live", "நேரலை")}</Status>} />
     <div className="page-content"><ProfileHead role="supervisor" go={go} />
-      <section className="supervisor-hero"><div><span>CAMPUS STATUS</span><strong>5 / 5</strong><p>Assigned Security</p></div><ShieldCheck size={55} /></section>
+      <section className="supervisor-hero"><div><span>{tr("CAMPUS STATUS", "வளாக நிலை")}</span><strong>5 / 5</strong><p>{tr("Assigned Security", "ஒதுக்கப்பட்ட பாதுகாப்பு")}</p></div><ShieldCheck size={55} /></section>
       <div className="dashboard-stats">
-        <div><span className="stat-icon blue-bg"><UserCog size={18} /></span><strong>8</strong><small>Security on duty</small></div>
-        <div onClick={() => go("alerts")} style={{ cursor: "pointer" }}><span className="stat-icon amber-bg"><ShieldAlert size={18} /></span><strong>{unauthorizedCount}</strong><small>Unauthorised</small></div>
+        <div><span className="stat-icon blue-bg"><UserCog size={18} /></span><strong>8</strong><small>{tr("Security on duty", "பணியில் உள்ள காவலர்கள்")}</small></div>
+        <div onClick={() => go("alerts")} style={{ cursor: "pointer" }}><span className="stat-icon amber-bg"><ShieldAlert size={18} /></span><strong>{unauthorizedCount}</strong><small>{tr("Unauthorised", "அனுமதியற்றவை")}</small></div>
       </div>
-      <div className="section-heading compact"><div><h2>Block coverage</h2></div><button onClick={() => go("assignments")}>Manage</button></div>
-      <div className="coverage-list">{["Main Gate · Arun Kumar", "Block A · Kavya Rao", "Library · Imran Ali"].map((item, i) => <div key={item}><span><MapPin size={16} /></span><div><strong>{item.split(" · ")[0]}</strong><small>{item.split(" · ")[1]}</small></div><Status tone={i === 2 ? "amber" : "green"}>{i === 2 ? "Break" : "Active"}</Status></div>)}</div>
+      <div className="section-heading compact"><div><h2>{tr("Block coverage", "தொகுதி பாதுகாப்பு")}</h2></div><button onClick={() => go("assignments")}>{tr("Manage", "நிர்வகி")}</button></div>
+      <div className="coverage-list">{["Main Gate · Arun Kumar", "Block A · Kavya Rao", "Library · Imran Ali"].map((item, i) => <div key={item}><span><MapPin size={16} /></span><div><strong>{item.split(" · ")[0]}</strong><small>{item.split(" · ")[1]}</small></div><Status tone={i === 2 ? "amber" : "green"}>{i === 2 ? tr("Break", "இடைவேளை") : tr("Active", "செயலில்")}</Status></div>)}</div>
     </div>
   </>;
 }
@@ -3828,6 +4110,7 @@ function Assignments({
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
 }) {
+  const { tr } = useLanguage();
   const [editing, setEditing] = useState<number | null>(null);
   const [selectedOfficer, setSelectedOfficer] = useState("Vikram Das");
   const [startTime, setStartTime] = useState("08:00");
@@ -3837,7 +4120,7 @@ function Assignments({
   const [guards, setGuards] = useState([["Main Gate", "Arun Kumar", "08:00–16:00"], ["Block A", "Kavya Rao", "08:00–16:00"], ["Block B", "Joseph Mathew", "12:00–20:00"], ["Library Block", "Imran Ali", "08:00–16:00"], ["Hostel Gate", "Neha Singh", "16:00–00:00"]]);
   const reassign = (index: number) => {
     if (!reassignReason.trim()) {
-      setReasonError("Please enter a comment or reason for reassignment.");
+      setReasonError(tr("Please enter a comment or reason for reassignment.", "மறு ஒதுக்கீட்டிற்கான கருத்து அல்லது காரணத்தை உள்ளிடவும்."));
       return;
     }
     const prev = guards[index];
@@ -3882,10 +4165,10 @@ function Assignments({
     setEditing(index);
   };
   return <>
-    <TopBar title="Security assignments" subtitle="Institution B · 5 blocks" back={() => go("home")} />
+    <TopBar title={tr("Security assignments", "பாதுகாப்பு ஒதுக்கீடுகள்")} subtitle={tr("Institution B · 5 blocks", "நிறுவனம் B · 5 தொகுதிகள்")} back={() => go("home")} />
     <div className="page-content">
-      <div className="assignment-list">{guards.map((guard, index) => <section key={guard[0]}><div className="block-icon"><Building2 size={20} /></div><div><span>{guard[0]}</span><strong>{guard[1]}</strong><small>{guard[2]} · On duty</small></div><button onClick={() => toggleReassignment(index)}>{editing === index ? "Cancel" : "Reassign"}</button>{editing === index && <div className="reassign-panel"><Field label="Available security officer"><select value={selectedOfficer} onChange={e => setSelectedOfficer(e.target.value)}><option>Vikram Das</option><option>Sarah John</option><option>Ravi Menon</option></select></Field><div className="two-fields"><label className="field"><span>Start Time</span><input type="time" value={startTime} onChange={event => setStartTime(event.target.value)} /></label><label className="field"><span>End Time</span><input type="time" value={endTime} onChange={event => setEndTime(event.target.value)} /></label></div><label className="field"><span>Comment / Reason for Edit <b>*</b></span><textarea rows={2} value={reassignReason} onChange={e => { setReassignReason(e.target.value); if (e.target.value.trim()) setReasonError(""); }} placeholder="Enter reason for security reassignment..." />{reasonError && <small className="field-error">{reasonError}</small>}</label><Button onClick={() => reassign(index)}>Confirm reassignment</Button></div>}</section>)}</div>
-      <Button variant="secondary" onClick={() => go("create-guard")} icon={<UserPlus size={17} />}>Create new security account</Button>
+      <div className="assignment-list">{guards.map((guard, index) => <section key={guard[0]}><div className="block-icon"><Building2 size={20} /></div><div><span>{guard[0]}</span><strong>{guard[1]}</strong><small>{guard[2]} · {tr("On duty", "பணியில்")}</small></div><button onClick={() => toggleReassignment(index)}>{editing === index ? tr("Cancel", "ரத்து செய்") : tr("Reassign", "மறு ஒதுக்கீடு")}</button>{editing === index && <div className="reassign-panel"><Field label={tr("Available security officer", "கிடைக்கும் பாதுகாப்பு அதிகாரி")}><select value={selectedOfficer} onChange={e => setSelectedOfficer(e.target.value)}><option>Vikram Das</option><option>Sarah John</option><option>Ravi Menon</option></select></Field><div className="two-fields"><label className="field"><span>{tr("Start Time", "தொடக்க நேரம்")}</span><input type="time" value={startTime} onChange={event => setStartTime(event.target.value)} /></label><label className="field"><span>{tr("End Time", "முடிவு நேரம்")}</span><input type="time" value={endTime} onChange={event => setEndTime(event.target.value)} /></label></div><label className="field"><span>{tr("Comment / Reason for Edit", "மாற்றத்திற்கான கருத்து / காரணம்")} <b>*</b></span><VoiceCommentField fieldId={`reassign-reason-${index}`} rows={2} value={reassignReason} onChangeValue={val => { setReassignReason(val); if (val.trim()) setReasonError(""); }} placeholder={tr("Enter reason for security reassignment...", "பாதுகாப்பு மறு ஒதுக்கீட்டுக்கான காரணத்தை உள்ளிடவும்...")} />{reasonError && <small className="field-error">{reasonError}</small>}</label><Button onClick={() => reassign(index)}>{tr("Confirm reassignment", "மறு ஒதுக்கீட்டை உறுதி செய்")}</Button></div>}</section>)}</div>
+      <Button variant="secondary" onClick={() => go("create-guard")} icon={<UserPlus size={17} />}>{tr("Create new security account", "புதிய பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
     </div>
   </>;
 }
@@ -3901,6 +4184,7 @@ function CreateGuard({
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
 }) {
+  const { isTamil, tr } = useLanguage();
   const [created, setCreated] = useState(false);
   const [guardName, setGuardName] = useState("Vikram Das");
   const [guardId, setGuardId] = useState("GRD-B-1086");
@@ -3936,47 +4220,47 @@ function CreateGuard({
   };
   if (created) return <div className="success-page">
     <div className="success-symbol"><UserCheck size={38} /></div>
-    <Status tone="green">SECURITY ACCOUNT CREATED</Status>
-    <h1>Security user added</h1>
-    <p>{guardName} can now sign in. The duty assignment has been added to the audit logs.</p>
+    <Status tone="green">{tr("SECURITY ACCOUNT CREATED", "பாதுகாப்பு கணக்கு உருவாக்கப்பட்டது")}</Status>
+    <h1>{tr("Security user added", "பாதுகாப்புப் பயனர் சேர்க்கப்பட்டார்")}</h1>
+    <p>{tr(`${guardName} can now sign in. The duty assignment has been added to the audit logs.`, `${guardName} இப்போது உள்நுழையலாம். பணி ஒதுக்கீடு தணிக்கைப் பதிவில் சேர்க்கப்பட்டது.`)}</p>
     <section className="success-receipt">
-      <div><span>Security officer</span><strong>{guardName}</strong></div>
-      <div><span>Security employee ID</span><strong>{guardId}</strong></div>
-      <div><span>Assigned post</span><strong>{assignedPost}</strong></div>
-      <div><span>Shift</span><strong>{shiftStart}–{shiftEnd}</strong></div>
+      <div><span>{tr("Security officer", "பாதுகாப்பு அதிகாரி")}</span><strong>{guardName}</strong></div>
+      <div><span>{tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")}</span><strong>{guardId}</strong></div>
+      <div><span>{tr("Assigned post", "ஒதுக்கப்பட்ட பணி")}</span><strong>{assignedPost}</strong></div>
+      <div><span>{tr("Shift", "ஷிப்ட்")}</span><strong>{shiftStart}–{shiftEnd}</strong></div>
     </section>
-    <Button onClick={() => go("assignments")}>Return to security assignments</Button>
-    <Button variant="secondary" onClick={() => setCreated(false)}>Create another security user</Button>
+    <Button onClick={() => go("assignments")}>{tr("Return to security assignments", "பாதுகாப்பு ஒதுக்கீடுகளுக்குத் திரும்பு")}</Button>
+    <Button variant="secondary" onClick={() => setCreated(false)}>{tr("Create another security user", "மற்றொரு பாதுகாப்பு பயனரை உருவாக்கு")}</Button>
   </div>;
 
   return <>
-    <TopBar title="Create security account" subtitle="Institution B · Campus Supervisor action" back={() => go("assignments")} />
+    <TopBar title={tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")} subtitle={tr("Institution B · Campus Supervisor action", "நிறுவனம் B · வளாக மேற்பார்வையாளர் செயல்")} back={() => go("assignments")} />
     <form className="page-content form-page" onSubmit={handleCreateGuard}>
-      <div className="form-section-title"><span>1</span><div><strong>Security identity</strong></div></div>
+      <div className="form-section-title"><span>1</span><div><strong>{tr("Security identity", "பாதுகாப்பு அடையாளம்")}</strong></div></div>
       <div className="form-stack guard-form">
-        <label className="field"><span>Full name <b>*</b></span><input required placeholder="Enter the officer's legal name" value={guardName} onChange={e => setGuardName(e.target.value)} /></label>
-        <label className="field"><span>Security employee ID <b>*</b></span><input required placeholder="e.g. GRD-B-1086" value={guardId} onChange={e => setGuardId(e.target.value)} /></label>
-        <label className="field"><span>Employment type <b>*</b></span><select required defaultValue="Full-time"><option>Full-time</option><option>Contract</option><option>Relief security</option></select></label>
-        <label className="field"><span>Date of joining <b>*</b></span><input required type="date" defaultValue="2025-06-16" /></label>
+        <label className="field"><span>{tr("Full name", "முழுப் பெயர்")} <b>*</b></span><input required placeholder={tr("Enter the officer's legal name", "அதிகாரியின் முழுப் பெயரை உள்ளிடவும்")} value={guardName} onChange={e => setGuardName(e.target.value)} /></label>
+        <label className="field"><span>{tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")} <b>*</b></span><input required placeholder="e.g. GRD-B-1086" value={guardId} onChange={e => setGuardId(e.target.value)} /></label>
+        <label className="field"><span>{tr("Employment type", "வேலை வகை")} <b>*</b></span><select required defaultValue="Full-time"><option value="Full-time">{translateEmploymentType(isTamil, "Full-time")}</option><option value="Contract">{translateEmploymentType(isTamil, "Contract")}</option><option value="Relief security">{translateEmploymentType(isTamil, "Relief security")}</option></select></label>
+        <label className="field"><span>{tr("Date of joining", "சேர்ந்த தேதி")} <b>*</b></span><input required type="date" defaultValue="2025-06-16" /></label>
       </div>
-      <div className="form-section-title"><span>2</span><div><strong>Contact and sign-in</strong></div></div>
+      <div className="form-section-title"><span>2</span><div><strong>{tr("Contact and sign-in", "தொடர்பு & உள்நுழைவு")}</strong></div></div>
       <div className="form-stack guard-form">
-        <label className="field"><span>Official mobile number <b>*</b></span><input required type="tel" placeholder="Enter 10-digit mobile number" defaultValue="9876543210" /></label>
-        <label className="field"><span>Work email <small>(optional)</small></span><input type="email" placeholder="name@institution.edu" /></label>
-        <label className="field"><span>Emergency contact <b>*</b></span><input required type="tel" placeholder="Enter emergency contact number" defaultValue="9876501234" /></label>
+        <label className="field"><span>{tr("Official mobile number", "அதிகாரப்பூர்வ கைபேசி எண்")} <b>*</b></span><input required type="tel" placeholder={tr("Enter 10-digit mobile number", "10 இலக்க கைபேசி எண்ணை உள்ளிடவும்")} defaultValue="9876543210" /></label>
+        <label className="field"><span>{tr("Work email", "பணி மின்னஞ்சல்")} <small>({tr("optional", "விருப்பம்")})</small></span><input type="email" placeholder="name@institution.edu" /></label>
+        <label className="field"><span>{tr("Emergency contact", "அவசர தொடர்பு")} <b>*</b></span><input required type="tel" placeholder={tr("Enter emergency contact number", "அவசர தொடர்பு எண்ணை உள்ளிடவும்")} defaultValue="9876501234" /></label>
       </div>
-      <div className="form-section-title"><span>3</span><div><strong>Duty assignment</strong></div></div>
+      <div className="form-section-title"><span>3</span><div><strong>{tr("Duty assignment", "பணி ஒதுக்கீடு")}</strong></div></div>
       <div className="form-stack guard-form">
-        <label className="field"><span>Institution <b>*</b></span><input required value="Institution B" readOnly /></label>
-        <label className="field"><span>Assigned block or gate <b>*</b></span><select required value={assignedPost} onChange={e => setAssignedPost(e.target.value)}><option>Block A · Relief duty</option><option>Main Gate · Relief duty</option><option>Block B · Relief duty</option><option>Library Block · Relief duty</option><option>Hostel Gate · Relief duty</option></select></label>
+        <label className="field"><span>{tr("Institution", "நிறுவனம்")} <b>*</b></span><input required value="Institution B" readOnly /></label>
+        <label className="field"><span>{tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")} <b>*</b></span><select required value={assignedPost} onChange={e => setAssignedPost(e.target.value)}><option>Block A · Relief duty</option><option>Main Gate · Relief duty</option><option>Block B · Relief duty</option><option>Library Block · Relief duty</option><option>Hostel Gate · Relief duty</option></select></label>
         <div className="two-fields">
-          <label className="field"><span>Shift starts <b>*</b></span><input required type="time" value={shiftStart} onChange={e => setShiftStart(e.target.value)} /></label>
-          <label className="field"><span>Shift ends <b>*</b></span><input required type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></label>
+          <label className="field"><span>{tr("Shift starts", "ஷிப்ட் தொடக்கம்")} <b>*</b></span><input required type="time" value={shiftStart} onChange={e => setShiftStart(e.target.value)} /></label>
+          <label className="field"><span>{tr("Shift ends", "ஷிப்ட் முடிவு")} <b>*</b></span><input required type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></label>
         </div>
-        <label className="field"><span>Comments / Reason</span><textarea rows={3} placeholder="Optional onboarding or assignment notes" value={supervisorNotes} onChange={e => setSupervisorNotes(e.target.value)} /></label>
+        <label className="field"><span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span><VoiceCommentField fieldId="create-guard-comments" rows={3} placeholder={tr("Optional onboarding or assignment notes", "விருப்ப பணி ஒதுக்கீட்டு குறிப்புகள்")} value={supervisorNotes} onChangeValue={setSupervisorNotes} /></label>
       </div>
-      <label className="confirmation-check"><input required type="checkbox" defaultChecked /><span>I confirm that the employment details and initial duty assignment are correct. <b>*</b></span></label>
-      <Button type="submit" icon={<UserPlus size={17} />}>Create security account</Button>
+      <label className="confirmation-check"><input required type="checkbox" defaultChecked /><span>{tr("I confirm that the employment details and initial duty assignment are correct.", "பணி விவரங்கள் மற்றும் ஆரம்பப் பணி ஒதுக்கீடு சரியானவை என உறுதிப்படுத்துகிறேன்.")} <b>*</b></span></label>
+      <Button type="submit" icon={<UserPlus size={17} />}>{tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
     </form>
   </>;
 }
@@ -3992,6 +4276,7 @@ function Audit({
   scope?: "supervisor" | "cso";
   logs?: LogRecord[];
 }) {
+  const { tr } = useLanguage();
   const [activeTab, setActiveTab] = useState<"unauthorised" | "worklog">("unauthorised");
   const [auditFrom, setAuditFrom] = useState("2025-06-16");
   const [auditTo, setAuditTo] = useState(() => new Date().toISOString().slice(0, 10));
@@ -4123,8 +4408,8 @@ function Audit({
   return (
     <>
       <TopBar
-        title="Campus records"
-        subtitle={scope === "cso" ? "Institution B · CSO scope" : "Institution B · Campus Supervisor scope"}
+        title={tr("Campus records", "வளாகப் பதிவுகள்")}
+        subtitle={scope === "cso" ? "Institution B · CSO scope" : tr("Institution B · Campus Supervisor scope", "நிறுவனம் B · வளாக மேற்பார்வையாளர் வரம்பு")}
         back={() => go("home")}
         action={
           activeTab === "unauthorised" ? (
@@ -4132,8 +4417,8 @@ function Audit({
               <button
                 className="icon-btn"
                 onClick={() => exportRecordsToCsv(unauthRows, reviews, true)}
-                aria-label="Export unauthorized records as CSV"
-                title="Export CSV with 7 standard columns"
+                aria-label={tr("Export unauthorized records as CSV", "அனுமதியற்ற பதிவுகளை CSV ஆக ஏற்றுமதி செய்")}
+                title={tr("Export CSV with 7 standard columns", "7 நிலையான நெடுவரிசைகளுடன் CSV ஏற்றுமதி")}
               >
                 <FileClock size={18} />
               </button>
@@ -4153,7 +4438,7 @@ function Audit({
                   setSelectedOfficerName(null);
                 }}
               >
-                Unauthorised Entries
+                {tr("Unauthorised Entries", "அனுமதியற்ற நுழைவுகள்")}
               </button>
               <button
                 type="button"
@@ -4163,13 +4448,13 @@ function Audit({
                   setSelectedOfficerName(null);
                 }}
               >
-                Security Worklog
+                {tr("Security Worklog", "பாதுகாப்பு பணிப் பதிவு")}
               </button>
             </div>
-            <button type="button" onClick={resetAudit}>Reset</button>
+            <button type="button" onClick={resetAudit}>{tr("Reset", "மீட்டமை")}</button>
           </div>
           <div className="filter-fields">
-            <Field label="From Date">
+            <Field label={tr("From Date", "முதல் தேதி")}>
               <input
                 type="date"
                 value={auditFrom}
@@ -4177,7 +4462,7 @@ function Audit({
                 onChange={event => handleFromDateChange(event.target.value)}
               />
             </Field>
-            <Field label="To Date">
+            <Field label={tr("To Date", "இறுதி தேதி")}>
               <input
                 type="date"
                 value={auditTo}
@@ -4191,14 +4476,14 @@ function Audit({
         {activeTab === "unauthorised" && (
           <>
             <div className="result-count">
-              <strong>{unauthRows.length} results</strong>
+              <strong>{unauthRows.length} {tr("results", "முடிவுகள்")}</strong>
             </div>
             <UnauthorisedEntriesTable rows={unauthRows} reviews={reviews} />
             {unauthRows.length === 0 && (
               <div className="empty-state">
                 <FileClock size={25} />
-                <strong>No matching records</strong>
-                <span>Reset filters or choose another date period.</span>
+                <strong>{tr("No matching records", "பொருந்தும் பதிவுகள் இல்லை")}</strong>
+                <span>{tr("Reset filters or choose another date period.", "வடிகட்டிகளை மீட்டமைக்கவும் அல்லது வேறு தேதியைத் தேர்ந்தெடுக்கவும்.")}</span>
               </div>
             )}
           </>
@@ -4209,15 +4494,15 @@ function Audit({
             <div className="login-summary">
               <div>
                 <strong>{worklogRows.length}</strong>
-                <span>Worklog sessions</span>
+                <span>{tr("Worklog sessions", "பணிப் பதிவு அமர்வுகள்")}</span>
               </div>
               <div>
                 <strong>{formatDuration(totalMinutes)}</strong>
-                <span>Total logged time</span>
+                <span>{tr("Total logged time", "மொத்த பதிவு நேரம்")}</span>
               </div>
             </div>
             <div className="result-count">
-              <strong>{worklogRows.length} results</strong>
+              <strong>{worklogRows.length} {tr("results", "முடிவுகள்")}</strong>
             </div>
             <SecurityWorklogTable
               rows={worklogRows}
@@ -4227,8 +4512,8 @@ function Audit({
             {worklogRows.length === 0 && (
               <div className="empty-state">
                 <FileClock size={25} />
-                <strong>No matching records</strong>
-                <span>Reset filters or choose another date period.</span>
+                <strong>{tr("No matching records", "பொருந்தும் பதிவுகள் இல்லை")}</strong>
+                <span>{tr("Reset filters or choose another date period.", "வடிகட்டிகளை மீட்டமைக்கவும் அல்லது வேறு தேதியைத் தேர்ந்தெடுக்கவும்.")}</span>
               </div>
             )}
           </>
@@ -4257,6 +4542,7 @@ function Alerts({
   deleteLog?: (row: LogRecord) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
 }) {
+  const { isTamil, tr } = useLanguage();
   const currentLogs = logs ?? logRows;
   const alertRows = currentLogs.filter(row => {
     if (row.accessCategory !== "Unauthorized") return false;
@@ -4276,6 +4562,12 @@ function Alerts({
   const [reasonError, setReasonError] = useState(false);
   const [campusLocations, setCampusLocations] = useState<string[]>(defaultCampusLocations);
 
+  // Security Reports state (Security, Supervisor & CSO Portals share live DB reports)
+  const isReportPortal = role === "security" || role === "supervisor" || role === "cso";
+  const [reportsList, setReportsList] = useState<SecurityReport[]>([]);
+  const [selectedReport, setSelectedReport] = useState<SecurityReport | null>(null);
+  const [reportFilter, setReportFilter] = useState<"all" | "reports" | "alerts">("all");
+
   // Manager & Admin Requests state
   const [requestsList, setRequestsList] = useState<any[]>([]);
   const [activeFilter, setActiveFilter] = useState<"all" | "alerts" | "requests">("all");
@@ -4284,6 +4576,18 @@ function Alerts({
   const [replyError, setReplyError] = useState<string | null>(null);
   const [replySuccess, setReplySuccess] = useState<string | null>(null);
   const [isReplying, setIsReplying] = useState(false);
+
+  const loadReports = () => {
+    if (isReportPortal) {
+      fetchReports()
+        .then(data => {
+          if (Array.isArray(data)) {
+            setReportsList(data);
+          }
+        })
+        .catch(() => {});
+    }
+  };
 
   const fetchRequests = () => {
     if (role === "admin" || role === "manager") {
@@ -4304,6 +4608,7 @@ function Alerts({
 
   useEffect(() => {
     fetchRequests();
+    loadReports();
   }, [role]);
 
   const openRequest = async (req: any) => {
@@ -4455,28 +4760,28 @@ function Alerts({
     } else if (dialog === "unauthorised") {
       const errors: Record<string, string> = {};
       if (!unauthFullName.trim()) {
-        errors.fullName = "Full name is required.";
+        errors.fullName = tr("Full name is required.", "முழுப் பெயர் கட்டாயம்.");
       }
       if (!unauthAddress.trim()) {
-        errors.address = "Address is required.";
+        errors.address = tr("Address is required.", "முகவரி கட்டாயம்.");
       }
       if (!unauthContactNumber.trim()) {
-        errors.contactNumber = "Contact number is required.";
+        errors.contactNumber = tr("Contact number is required.", "தொடர்பு எண் கட்டாயம்.");
       } else {
         const cleanPhone = unauthContactNumber.trim().replace(/[\s-]/g, "");
         const isValidPhone = /^(?:\+?91)?[6-9]\d{9}$/.test(cleanPhone) || /^\+?[1-9]\d{9,14}$/.test(cleanPhone);
         if (!isValidPhone) {
-          errors.contactNumber = "Please enter a valid 10-digit mobile or international number.";
+          errors.contactNumber = tr("Please enter a valid 10-digit mobile or international number.", "சரியான 10 இலக்க கைபேசி எண்ணை உள்ளிடவும்.");
         }
       }
       if (!unauthLocation || unauthLocation === "Select college location") {
-        errors.location = "Please select a college location.";
+        errors.location = tr("Please select a college location.", "கல்லூரி இடத்தைத் தேர்ந்தெடுக்கவும்.");
       }
       if (!unauthDateTime) {
-        errors.dateTime = "Date and time is required.";
+        errors.dateTime = tr("Date and time is required.", "தேதி மற்றும் நேரம் கட்டாயம்.");
       }
       if (!actionTaken.trim()) {
-        errors.actionTaken = "Action taken is required.";
+        errors.actionTaken = tr("Action taken is required.", "எடுத்த நடவடிக்கை கட்டாயம்.");
       }
 
       if (Object.keys(errors).length > 0) {
@@ -4733,22 +5038,22 @@ function Alerts({
     const review = reviewFor(reviews, selected);
     const knownInstitution = !["Not identified", "Not available"].includes(selected.institution);
     return <>
-      <TopBar title="Alert details" subtitle={selected.logId} back={() => { setSelected(null); setDialog(null); setAuthNotes(""); }} />
+      <TopBar title={tr("Alert details", "எச்சரிக்கை விவரங்கள்")} subtitle={selected.logId} back={() => { setSelected(null); setDialog(null); setAuthNotes(""); }} />
       <div className="page-content">
         <section className="alert-record-head">
           <div className={`alert-symbol ${selected.accessCategory === "Authorized" ? "blue-bg" : ""}`}>{selected.accessCategory === "Authorized" ? <ShieldCheck size={20} /> : <ShieldAlert size={20} />}</div>
           <div><h1>{selected.name}</h1>{selected.personType !== "Unauthorised" && <p>{`${selected.personType} · ${selected.id}`}</p>}</div>
-          <Status tone={reviewTone(review.status)}>{review.status}</Status>
+          <Status tone={reviewTone(review.status)}>{translateStatusText(isTamil, review.status)}</Status>
         </section>
         {selected.photo && (
           <section className="info-card alert-intruder-card">
-            <div className="card-kicker"><Camera size={15} />CAPTURED INTRUDER PHOTOGRAPH</div>
+            <div className="card-kicker"><Camera size={15} />{tr("CAPTURED INTRUDER PHOTOGRAPH", "பதிவு செய்யப்பட்ட நபரின் புகைப்படம்")}</div>
             <div className="alert-intruder-detail-preview">
               <img src={selected.photo} alt="Captured Intruder" className="alert-detail-photo" />
               <div className="alert-detail-photo-meta">
-                <Status tone="red">LIVE CAMERA CAPTURE</Status>
-                <p>Captured during facial scan at {selected.block}</p>
-                <small>Associated Event ID: {selected.logId || "DEN-•••-4039"}</small>
+                <Status tone="red">{tr("LIVE CAMERA CAPTURE", "நேரலை கேமரா பதிவு")}</Status>
+                <p>{tr(`Captured during facial scan at ${selected.block}`, `${selected.block} இல் முக ஸ்கேன் போது எடுக்கப்பட்டது`)}</p>
+                <small>{tr("Associated Event ID", "தொடர்புடைய நிகழ்வு எண்")}: {selected.logId || "DEN-•••-4039"}</small>
               </div>
             </div>
           </section>
@@ -4758,21 +5063,21 @@ function Alerts({
           if (!latestUnauth) return null;
           return (
             <section className="info-card alert-info supervisor-incident-card">
-              <div className="card-kicker"><ShieldAlert size={15} />SUPERVISOR INCIDENT DETAILS</div>
+              <div className="card-kicker"><ShieldAlert size={15} />{tr("SUPERVISOR INCIDENT DETAILS", "மேற்பார்வையாளர் சம்பவ விவரங்கள்")}</div>
               <dl>
-                <div><dt>Full name</dt><dd>{latestUnauth.full_name || selected.name}</dd></div>
-                {latestUnauth.address && <div><dt>Address</dt><dd>{latestUnauth.address}</dd></div>}
-                {latestUnauth.contact_number && <div><dt>Contact number</dt><dd>{latestUnauth.contact_number}</dd></div>}
-                {latestUnauth.vehicle_number && <div><dt>Vehicle number</dt><dd>{latestUnauth.vehicle_number}</dd></div>}
-                <div><dt>Incident location</dt><dd>{latestUnauth.location || selected.block}</dd></div>
-                <div><dt>Incident date & time</dt><dd>{latestUnauth.incident_datetime ? latestUnauth.incident_datetime.replace("T", " ") : selected.dateTime.replace("T", " ")}</dd></div>
-                <div><dt>Action taken</dt><dd>{latestUnauth.action_taken || latestUnauth.reason}</dd></div>
-                <div><dt>Decision recorded by</dt><dd>{latestUnauth.actor} · {latestUnauth.actorNumber}</dd></div>
+                <div><dt>{tr("Full name", "முழுப் பெயர்")}</dt><dd>{latestUnauth.full_name || selected.name}</dd></div>
+                {latestUnauth.address && <div><dt>{tr("Address", "முகவரி")}</dt><dd>{latestUnauth.address}</dd></div>}
+                {latestUnauth.contact_number && <div><dt>{tr("Contact number", "தொலைபேசி எண்")}</dt><dd>{latestUnauth.contact_number}</dd></div>}
+                {latestUnauth.vehicle_number && <div><dt>{tr("Vehicle number", "வாகன எண்")}</dt><dd>{latestUnauth.vehicle_number}</dd></div>}
+                <div><dt>{tr("Incident location", "சம்பவ இடம்")}</dt><dd>{latestUnauth.location || selected.block}</dd></div>
+                <div><dt>{tr("Incident date & time", "சம்பவ தேதி & நேரம்")}</dt><dd>{latestUnauth.incident_datetime ? latestUnauth.incident_datetime.replace("T", " ") : selected.dateTime.replace("T", " ")}</dd></div>
+                <div><dt>{tr("Action taken", "எடுத்த நடவடிக்கை")}</dt><dd>{latestUnauth.action_taken || latestUnauth.reason}</dd></div>
+                <div><dt>{tr("Decision recorded by", "முடிவைப் பதிவு செய்தவர்")}</dt><dd>{latestUnauth.actor} · {latestUnauth.actorNumber}</dd></div>
               </dl>
             </section>
           );
         })()}
-        <section className="info-card action-history"><div className="card-kicker"><History size={15} />ACTION HISTORY</div><div className="history-list"><div><i><Shield size={13} /></i><p><strong>Original event recorded</strong><span>{selected.guard} · {selected.guardNumber}</span><small>{selected.dateTime.replace("T", " ")} · {selected.block}</small></p></div>{review.actions.map((action, index) => <div key={`${action.timestamp}${index}`}><i className={action.type === "Unauthorised" ? "danger-history" : ""}>{action.type === "Verified" || action.type === "Authorised" || action.type === "Revoked" ? <Check size={13} /> : <ShieldAlert size={13} />}</i><p><strong>{action.type}</strong><span>{action.actor} · {action.actorNumber}</span><small>{action.timestamp}{action.reason ? ` · ${action.reason}` : ""}</small>{action.full_name && <small className="action-history-details">Name: {action.full_name} · Contact: {action.contact_number || "N/A"} · Location: {action.location || "N/A"}{action.vehicle_number ? ` · Vehicle: ${action.vehicle_number}` : ""}</small>}</p></div>)}</div></section>
+        <section className="info-card action-history"><div className="card-kicker"><History size={15} />{tr("ACTION HISTORY", "நடவடிக்கை வரலாறு")}</div><div className="history-list"><div><i><Shield size={13} /></i><p><strong>{tr("Original event recorded", "அசல் நிகழ்வு பதிவு செய்யப்பட்டது")}</strong><span>{selected.guard} · {selected.guardNumber}</span><small>{selected.dateTime.replace("T", " ")} · {selected.block}</small></p></div>{review.actions.map((action, index) => <div key={`${action.timestamp}${index}`}><i className={action.type === "Unauthorised" ? "danger-history" : ""}>{action.type === "Verified" || action.type === "Authorised" || action.type === "Revoked" ? <Check size={13} /> : <ShieldAlert size={13} />}</i><p><strong>{translateStatusText(isTamil, action.type)}</strong><span>{action.actor} · {action.actorNumber}</span><small>{action.timestamp}{action.reason ? ` · ${action.reason}` : ""}</small>{action.full_name && <small className="action-history-details">{tr("Name", "பெயர்")}: {action.full_name} · {tr("Contact", "தொடர்பு")}: {action.contact_number || "N/A"} · {tr("Location", "இடம்")}: {action.location || "N/A"}{action.vehicle_number ? ` · ${tr("Vehicle", "வாகனம்")}: ${action.vehicle_number}` : ""}</small>}</p></div>)}</div></section>
         {(role === "supervisor" || role === "cso") && (
           <div className="review-actions three-actions">
             <Button
@@ -4781,7 +5086,7 @@ function Alerts({
               icon={<ShieldCheck size={16} />}
               disabled={review.status === "Authorised" || review.status === "Verified" || review.status === "Revoked"}
             >
-              Authorised
+              {tr("Authorised", "அங்கீகரி")}
             </Button>
             <Button
               variant="warning"
@@ -4789,7 +5094,7 @@ function Alerts({
               icon={<ShieldAlert size={16} />}
               disabled={review.status === "Unauthorised" || review.status === "Revoked"}
             >
-              Unauthorised
+              {tr("Unauthorised", "அனுமதியற்றது")}
             </Button>
             <Button
               onClick={() => {
@@ -4800,7 +5105,7 @@ function Alerts({
               icon={<ShieldCheck size={16} />}
               disabled={review.status === "Revoked"}
             >
-              Revoke
+              {tr("Revoke", "ரத்து செய்")}
             </Button>
           </div>
         )}
@@ -4813,38 +5118,39 @@ function Alerts({
             </div>
             <h2 id="dialog-title">
               {dialog === "authorised"
-                ? "Mark as authorised?"
+                ? tr("Mark as authorised?", "அங்கீகரிக்கப்பட்டதாகக் குறிக்கவா?")
                 : dialog === "unauthorised"
-                ? "Mark as unauthorised?"
-                : "Revoke unauthorised entry?"}
+                ? tr("Mark as unauthorised?", "அனுமதியற்றதாகக் குறிக்கவா?")
+                : tr("Revoke unauthorised entry?", "அனுமதியற்ற நுழைவு முடிவை ரத்து செய்யவா?")}
             </h2>
             <p>
               {dialog === "authorised"
-                ? "Record any action taken or additional notes before confirming this authorised event."
+                ? tr("Record any action taken or additional notes before confirming this authorised event.", "இந்த அங்கீகரிக்கப்பட்ட நிகழ்வை உறுதிப்படுத்தும் முன் நடவடிக்கை அல்லது குறிப்புகளைப் பதிவு செய்யவும்.")
                 : dialog === "unauthorised"
-                ? "Record the action taken before confirming this unauthorized event."
-                : "Revoke only if this entry is valid. Provide the reason, e.g. host approval granted."}
+                ? tr("Record the action taken before confirming this unauthorized event.", "இந்த அனுமதியற்ற நிகழ்வை உறுதிப்படுத்தும் முன் எடுத்த நடவடிக்கையைப் பதிவு செய்யவும்.")
+                : tr("Revoke only if this entry is valid. Provide the reason, e.g. host approval granted.", "இந்த நுழைவு செல்லுபடியாகும் என்றால் மட்டுமே ரத்து செய்யவும். காரணத்தை உள்ளிடவும்.")}
             </p>
             <div className="dialog-summary">
               <strong>{selected.name}</strong>
-              <span>{selected.accessCategory} · {selected.guard}</span>
+              <span>{translateStatusText(isTamil, selected.accessCategory)} · {selected.guard}</span>
               <small>{selected.block} · {knownInstitution ? selected.institution : "Institution B"}</small>
             </div>
             {dialog === "authorised" && (
               <label className="field">
-                <span>Action Taken / Notes (Optional)</span>
-                <textarea
+                <span>{tr("Action Taken / Notes (Optional)", "எடுத்த நடவடிக்கை / குறிப்புகள் (விருப்பம்)")}</span>
+                <VoiceCommentField
+                  fieldId={`alert-auth-notes-${recordKey(selected)}`}
                   value={authNotes}
-                  onChange={e => setAuthNotes(e.target.value)}
+                  onChangeValue={setAuthNotes}
                   rows={3}
-                  placeholder="Enter action taken or additional notes..."
+                  placeholder={tr("Enter action taken or additional notes...", "எடுத்த நடவடிக்கை அல்லது கூடுதல் குறிப்புகளை உள்ளிடவும்...")}
                 />
               </label>
             )}
             {dialog === "unauthorised" && (
               <div className="unauth-form-fields">
                 <label className="field">
-                  <span>Full Name *</span>
+                  <span>{tr("Full Name", "முழுப் பெயர்")} *</span>
                   <input
                     type="text"
                     value={unauthFullName}
@@ -4852,27 +5158,28 @@ function Alerts({
                       setUnauthFullName(e.target.value);
                       if (e.target.value.trim()) setFormErrors(prev => ({ ...prev, fullName: "" }));
                     }}
-                    placeholder="Enter full name"
+                    placeholder={tr("Enter full name", "முழுப் பெயரை உள்ளிடவும்")}
                   />
                   {formErrors.fullName && <small className="field-error">{formErrors.fullName}</small>}
                 </label>
 
                 <label className="field">
-                  <span>Address *</span>
-                  <textarea
+                  <span>{tr("Address", "முகவரி")} *</span>
+                  <VoiceCommentField
+                    fieldId={`alert-unauth-address-${recordKey(selected)}`}
                     value={unauthAddress}
-                    onChange={e => {
-                      setUnauthAddress(e.target.value);
-                      if (e.target.value.trim()) setFormErrors(prev => ({ ...prev, address: "" }));
+                    onChangeValue={val => {
+                      setUnauthAddress(val);
+                      if (val.trim()) setFormErrors(prev => ({ ...prev, address: "" }));
                     }}
                     rows={2}
-                    placeholder="Enter complete address"
+                    placeholder={tr("Enter complete address", "முழு முகவரியை உள்ளிடவும்")}
                   />
                   {formErrors.address && <small className="field-error">{formErrors.address}</small>}
                 </label>
 
                 <label className="field">
-                  <span>Contact Number *</span>
+                  <span>{tr("Contact Number", "தொலைபேசி எண்")} *</span>
                   <input
                     type="tel"
                     value={unauthContactNumber}
@@ -4880,23 +5187,23 @@ function Alerts({
                       setUnauthContactNumber(e.target.value);
                       if (e.target.value.trim()) setFormErrors(prev => ({ ...prev, contactNumber: "" }));
                     }}
-                    placeholder="Enter contact number"
+                    placeholder={tr("Enter contact number", "தொடர்பு எண்ணை உள்ளிடவும்")}
                   />
                   {formErrors.contactNumber && <small className="field-error">{formErrors.contactNumber}</small>}
                 </label>
 
                 <label className="field">
-                  <span>Vehicle Number</span>
+                  <span>{tr("Vehicle Number", "வாகன எண்")}</span>
                   <input
                     type="text"
                     value={unauthVehicleNumber}
                     onChange={e => setUnauthVehicleNumber(e.target.value)}
-                    placeholder="Enter vehicle registration number"
+                    placeholder={tr("Enter vehicle registration number", "வாகனப் பதிவு எண்ணை உள்ளிடவும்")}
                   />
                 </label>
 
                 <label className="field">
-                  <span>Location *</span>
+                  <span>{tr("Location", "இடம்")} *</span>
                   <select
                     value={unauthLocation}
                     onChange={e => {
@@ -4904,7 +5211,7 @@ function Alerts({
                       if (e.target.value) setFormErrors(prev => ({ ...prev, location: "" }));
                     }}
                   >
-                    <option value="">Select college location</option>
+                    <option value="">{tr("Select college location", "கல்லூரி இடத்தைத் தேர்ந்தெடுக்கவும்")}</option>
                     {campusLocations.map(loc => (
                       <option key={loc} value={loc}>{loc}</option>
                     ))}
@@ -4913,7 +5220,7 @@ function Alerts({
                 </label>
 
                 <label className="field">
-                  <span>Date and Time *</span>
+                  <span>{tr("Date and Time", "தேதி & நேரம்")} *</span>
                   <input
                     type="datetime-local"
                     value={unauthDateTime}
@@ -4926,15 +5233,16 @@ function Alerts({
                 </label>
 
                 <label className="field">
-                  <span>Action Taken *</span>
-                  <textarea
+                  <span>{tr("Action Taken", "எடுத்த நடவடிக்கை")} *</span>
+                  <VoiceCommentField
+                    fieldId={`alert-action-taken-${recordKey(selected)}`}
                     value={actionTaken}
-                    onChange={e => {
-                      setActionTaken(e.target.value);
-                      if (e.target.value.trim()) setFormErrors(prev => ({ ...prev, actionTaken: "" }));
+                    onChangeValue={val => {
+                      setActionTaken(val);
+                      if (val.trim()) setFormErrors(prev => ({ ...prev, actionTaken: "" }));
                     }}
                     rows={2}
-                    placeholder="Enter the action taken..."
+                    placeholder={tr("Enter the action taken...", "எடுத்த நடவடிக்கையை உள்ளிடவும்...")}
                   />
                   {formErrors.actionTaken && <small className="field-error">{formErrors.actionTaken}</small>}
                 </label>
@@ -4942,17 +5250,18 @@ function Alerts({
             )}
             {dialog === "revoke" && (
               <label className="field">
-                <span>Reason for revocation *</span>
-                <textarea
+                <span>{tr("Reason for revocation", "ரத்து செய்வதற்கான காரணம்")} *</span>
+                <VoiceCommentField
+                  fieldId={`alert-revoke-reason-${recordKey(selected)}`}
                   value={reason}
-                  onChange={event => {
-                    setReason(event.target.value);
-                    if (event.target.value.trim()) setReasonError(false);
+                  onChangeValue={val => {
+                    setReason(val);
+                    if (val.trim()) setReasonError(false);
                   }}
                   rows={3}
-                  placeholder="e.g. Host approval granted"
+                  placeholder={tr("e.g. Host approval granted", "எ.கா. விடுதி காப்பாளர் ஒப்புதல் அளிக்கப்பட்டது")}
                 />
-                {reasonError && <small className="field-error">A revocation reason is required.</small>}
+                {reasonError && <small className="field-error">{tr("A revocation reason is required.", "ரத்து செய்வதற்கான காரணம் கட்டாயம்.")}</small>}
               </label>
             )}
             <div className="dialog-actions">
@@ -4966,7 +5275,7 @@ function Alerts({
                   setReasonError(false);
                 }}
               >
-                Cancel
+                {tr("Cancel", "ரத்து செய்")}
               </Button>
               <Button
                 variant={dialog === "authorised" ? "success" : dialog === "revoke" ? "primary" : "warning"}
@@ -4974,12 +5283,12 @@ function Alerts({
                 onClick={confirmAction}
               >
                 {isSubmitting
-                  ? "Confirming..."
+                  ? tr("Confirming...", "உறுதிப்படுத்தப்படுகிறது...")
                   : dialog === "authorised"
-                  ? "Confirm Authorised"
+                  ? tr("Confirm Authorised", "அங்கீகாரம் உறுதி செய்")
                   : dialog === "unauthorised"
-                  ? "Confirm Unauthorised"
-                  : "Confirm revoke"}
+                  ? tr("Confirm Unauthorised", "அனுமதியற்றது உறுதி செய்")
+                  : tr("Confirm revoke", "ரத்து உறுதி செய்")}
               </Button>
             </div>
           </section>
@@ -5002,7 +5311,7 @@ function Alerts({
           ? "Staff alerts"
           : role === "cso"
           ? "Alerts"
-          : "Security alerts"
+          : tr("Security alerts", "பாதுகாப்பு எச்சரிக்கைகள்")
       }
       subtitle={
         role === "admin"
@@ -5013,10 +5322,10 @@ function Alerts({
           ? ""
           : role === "cso"
           ? "Institution B · CSO review"
-          : "Relevant to your assigned scope"
+          : tr("Relevant to your assigned scope", "உங்கள் ஒதுக்கப்பட்ட பகுதிக்கு உரியது")
       }
       back={back}
-      action={<button className="text-action" onClick={markAllRead}>{readKeys.length === alertRows.length ? "All read" : "Mark read"}</button>}
+      action={<button className="text-action" onClick={markAllRead}>{readKeys.length === alertRows.length ? tr("All read", "அனைத்தும் படித்தவை") : tr("Mark read", "படித்ததாகக் குறி")}</button>}
     />
     <div className="page-content">
       {role === "admin" && (
@@ -5139,8 +5448,61 @@ function Alerts({
         </div>
       )}
 
+      {isReportPortal && (
+        <div style={{ display: "flex", gap: "8px", margin: "0 0 12px 0", overflowX: "auto" }}>
+          <button
+            type="button"
+            className={`filter-chip ${reportFilter === "all" ? "active" : ""}`}
+            onClick={() => setReportFilter("all")}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "20px",
+              border: "1px solid var(--line)",
+              background: reportFilter === "all" ? "var(--blue)" : "#fff",
+              color: reportFilter === "all" ? "#fff" : "#475569",
+              fontSize: "12px",
+              fontWeight: "600",
+            }}
+          >
+            {tr(`All (${reportsList.length + alertRows.length})`, `அனைத்தும் (${reportsList.length + alertRows.length})`)}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${reportFilter === "reports" ? "active" : ""}`}
+            onClick={() => setReportFilter("reports")}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "20px",
+              border: "1px solid var(--line)",
+              background: reportFilter === "reports" ? "var(--blue)" : "#fff",
+              color: reportFilter === "reports" ? "#fff" : "#475569",
+              fontSize: "12px",
+              fontWeight: "600",
+            }}
+          >
+            {tr(`Reports (${reportsList.length})`, `அறிக்கைகள் (${reportsList.length})`)}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${reportFilter === "alerts" ? "active" : ""}`}
+            onClick={() => setReportFilter("alerts")}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "20px",
+              border: "1px solid var(--line)",
+              background: reportFilter === "alerts" ? "var(--blue)" : "#fff",
+              color: reportFilter === "alerts" ? "#fff" : "#475569",
+              fontSize: "12px",
+              fontWeight: "600",
+            }}
+          >
+            {tr(`Alerts (${alertRows.length})`, `எச்சரிக்கைகள் (${alertRows.length})`)}
+          </button>
+        </div>
+      )}
+
       {role !== "admin" && role !== "manager" && (
-        <div className="notification-legend"><span><i />Unread</span><strong>{alertRows.filter(row => reviewFor(reviews, row).status === "Pending Verification").length} pending verification</strong></div>
+        <div className="notification-legend"><span><i />{tr("Unread", "படிக்காதவை")}</span><strong>{alertRows.filter(row => reviewFor(reviews, row).status === "Pending Verification").length} {tr("pending verification", "சரிபார்ப்பு நிலுவையில்")}</strong></div>
       )}
 
       <div className="alert-list">
@@ -5234,11 +5596,28 @@ function Alerts({
           );
         })}
 
+        {/* SUBMITTED SECURITY REPORTS (DIRECT CSO & SUPERVISOR ROUTING) */}
+        {isReportPortal && reportFilter !== "alerts" && reportsList.map(report => (
+          <ReportAlertCard
+            key={report.report_id}
+            report={report}
+            onOpen={(item) => setSelectedReport(item)}
+          />
+        ))}
+
         {/* SECURITY ALERTS */}
-        {activeFilter !== "requests" && alertOrder.map(key => alertRows.find(row => recordKey(row) === key)).filter((row): row is LogRecord => Boolean(row)).map(row => {
+        {activeFilter !== "requests" && (!isReportPortal || reportFilter !== "reports") && alertOrder.map(key => alertRows.find(row => recordKey(row) === key)).filter((row): row is LogRecord => Boolean(row)).map(row => {
           const review = reviewFor(reviews, row);
           const unread = !readKeys.includes(recordKey(row));
-          const notificationType = role === "warden" ? "Unrecognized Hostel Entry" : review.status === "Verified" ? "Verification Completed" : review.status === "Unauthorised" ? "Marked Unauthorised" : review.status === "Revoked" ? "Unauthorized Decision Revoked" : `${row.accessCategory} Event Alert`;
+          const notificationType = role === "warden"
+            ? tr("Unrecognized Hostel Entry", "அடையாளம் தெரியாத விடுதி நுழைவு")
+            : review.status === "Verified"
+            ? tr("Verification Completed", "சரிபார்ப்பு முடிந்தது")
+            : review.status === "Unauthorised"
+            ? tr("Marked Unauthorised", "அனுமதியற்றது எனக் குறிக்கப்பட்டது")
+            : review.status === "Revoked"
+            ? tr("Unauthorized Decision Revoked", "அனுமதியற்ற முடிவு ரத்து செய்யப்பட்டது")
+            : tr(`${row.accessCategory} Event Alert`, `${translateStatusText(isTamil, row.accessCategory)} நிகழ்வு எச்சரிக்கை`);
           const hasPhoto = Boolean(row.photo);
           return (
             <article
@@ -5265,17 +5644,17 @@ function Alerts({
                   <span>{notificationType.toUpperCase()}</span>
                 </div>
                 <h3>{row.name}</h3>
-                <p>{row.personType} · {row.guard} ({row.guardNumber})</p>
+                <p>{translateStatusText(isTamil, row.personType)} · {row.guard} ({row.guardNumber})</p>
                 <div className="notification-location">
                   <MapPin size={12} />{row.block} — {["Not identified", "Not available"].includes(row.institution) ? "Institution B" : row.institution}
                 </div>
                 <div className="alert-meta">
                   <b>{row.dateTime.replace("T", " ")}</b>
-                  <Status tone={reviewTone(review.status)}>{review.status}</Status>
+                  <Status tone={reviewTone(review.status)}>{translateStatusText(isTamil, review.status)}</Status>
                   {deleteLog && (
                     <button
                       type="button"
-                      title="Remove alert"
+                      title={tr("Remove alert", "எச்சரிக்கையை நீக்கு")}
                       onClick={(event) => {
                         event.stopPropagation();
                         deleteLog(row);
@@ -5296,16 +5675,27 @@ function Alerts({
                     </button>
                   )}
                   <button onClick={(event) => { event.stopPropagation(); openAlert(row); }}>
-                    Open<ChevronRight size={13} />
+                    {tr("Open", "திற")}<ChevronRight size={13} />
                   </button>
                 </div>
               </div>
             </article>
           );
         })}
-        {role !== "warden" && <article className="alert-card muted" onClick={() => setReadKeys(current => current.includes("location-alert") ? current : [...current, "location-alert"])}><div className="alert-symbol amber-bg"><MapPin size={20} /></div><div><span>LOCATION ACCESS ALERT</span><h3>Device location unavailable</h3><p>Live device location permission is unavailable. Recorded gate locations remain available in logs.</p><div className="notification-location"><MapPin size={12} />Main Gate — Institution B</div><div className="alert-meta"><b>2025-06-16 10:45</b><Status tone="amber">Permission unavailable</Status></div></div></article>}
+        {role !== "warden" && (!isReportPortal || reportFilter !== "reports") && <article className="alert-card muted" onClick={() => setReadKeys(current => current.includes("location-alert") ? current : [...current, "location-alert"])}><div className="alert-symbol amber-bg"><MapPin size={20} /></div><div><span>{tr("LOCATION ACCESS ALERT", "இட அணுகல் எச்சரிக்கை")}</span><h3>{tr("Device location unavailable", "சாதன இருப்பிடம் கிடைக்கவில்லை")}</h3><p>{tr("Live device location permission is unavailable. Recorded gate locations remain available in logs.", "நேரலை சாதன இருப்பிட அனுமதி இல்லை. பதிவு செய்யப்பட்ட வாயில் இடங்கள் பதிவுகளில் உள்ளன.")}</p><div className="notification-location"><MapPin size={12} />Main Gate — Institution B</div><div className="alert-meta"><b>2025-06-16 10:45</b><Status tone="amber">{tr("Permission unavailable", "அனுமதி இல்லை")}</Status></div></div></article>}
       </div>
     </div>
+    {isReportPortal && selectedReport && (
+      <ReportDetailModal
+        report={selectedReport}
+        role={role}
+        onClose={() => setSelectedReport(null)}
+        onReportUpdated={(updated) => {
+          setReportsList(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)));
+          setSelectedReport(updated);
+        }}
+      />
+    )}
   </>;
 }
 
@@ -6171,6 +6561,7 @@ function AccommodationDetails({
     changeMeta?: { actionDetails: string; comments: string; changes: { field: string; oldVal: string; newVal: string }[] }
   ) => void;
 }) {
+  const { tr } = useLanguage();
   const [selectedReg, setSelectedReg] = useState<string>(students[0]?.registerNumber ?? "23MED0412");
   const [selectedStudentOverride, setSelectedStudentOverride] = useState<StudentMatch | null>(null);
   const student = (selectedStudentOverride && selectedStudentOverride.registerNumber === selectedReg)
@@ -6985,12 +7376,13 @@ function AccommodationDetails({
                   </label>
 
                   <label className="field">
-                    <span>Comments / Reason</span>
-                    <textarea
+                    <span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span>
+                    <VoiceCommentField
+                      fieldId="warden-hostel-notes"
                       rows={2}
                       value={hostelNotes}
-                      onChange={e => setHostelNotes(e.target.value)}
-                      placeholder="Reason or remarks for hostel allocation or change..."
+                      onChangeValue={setHostelNotes}
+                      placeholder={tr("Reason or remarks for hostel allocation or change...", "விடுதி ஒதுக்கீடு அல்லது மாற்றத்திற்கான கருத்து / காரணம்...")}
                     />
                   </label>
                 </div>
@@ -7052,12 +7444,13 @@ function AccommodationDetails({
                   </label>
 
                   <label className="field">
-                    <span>Comments / Reason (Optional)</span>
-                    <textarea
+                    <span>{tr("Comments / Reason (Optional)", "கருத்துகள் / காரணம் (விருப்பம்)")}</span>
+                    <VoiceCommentField
+                      fieldId="warden-pg-notes"
                       rows={2}
                       value={pgNotes}
-                      onChange={e => setPgNotes(e.target.value)}
-                      placeholder="Any relevant warden remarks or reason for change..."
+                      onChangeValue={setPgNotes}
+                      placeholder={tr("Any relevant warden remarks or reason for change...", "விடுதி காப்பாளர் கருத்துகள் அல்லது மாற்றத்திற்கான காரணம்...")}
                     />
                   </label>
                 </div>
@@ -7200,12 +7593,13 @@ function AccommodationDetails({
                   )}
 
                   <label className="field">
-                    <span>Comments / Reason (Optional)</span>
-                    <textarea
+                    <span>{tr("Comments / Reason (Optional)", "கருத்துகள் / காரணம் (விருப்பம்)")}</span>
+                    <VoiceCommentField
+                      fieldId="warden-dayscholar-notes"
                       rows={2}
                       value={dayScholarNotes}
-                      onChange={e => setDayScholarNotes(e.target.value)}
-                      placeholder="Reason or notes for day scholar residence details..."
+                      onChangeValue={setDayScholarNotes}
+                      placeholder={tr("Reason or notes for day scholar residence details...", "தினசரி மாணவர் இருப்பிட விவரங்களுக்கான கருத்து / காரணம்...")}
                     />
                   </label>
                 </div>
@@ -7271,6 +7665,7 @@ function AccommodationDetails({
 }
 
 function Profile({ role, session, back, onLogout }: { role: Role; session: StoredSession | null; back: () => void; onLogout: () => void }) {
+  const { isTamil, tr } = useLanguage();
   const meta = roleMeta[role];
   const displayName = session?.fullName || meta.name;
   const initials = displayName
@@ -7280,28 +7675,51 @@ function Profile({ role, session, back, onLogout }: { role: Role; session: Store
     .join("")
     .slice(0, 2)
     .toUpperCase() || meta.initials;
+  const scopeText = role === "security"
+    ? tr(meta.scope, "முதன்மை வாயில் · நிறுவனம் B")
+    : role === "warden"
+    ? tr(meta.scope, "பாரதி விடுதி · நிறுவனம் B")
+    : role === "supervisor"
+    ? tr(meta.scope, "நிறுவனம் B வளாகம்")
+    : meta.scope;
   return <>
-    <TopBar title="Profile" subtitle="Account & access tools" back={back} />
+    <TopBar title={tr("Profile", "சுயவிவரம்")} subtitle={tr("Account & access tools", "கணக்கு & அணுகல் கருவிகள்")} back={back} />
     <div className="page-content">
       <div className="profile-institution-banner">
         <div className="inst-banner-logo">
           <img src="/srm-logo.png" alt="SRM GROUP OF INSTITUTIONS TRICHY" />
         </div>
         <div className="inst-banner-copy">
-          <span className="overline">AFFILIATED INSTITUTION</span>
-          <strong>SRM GROUP OF INSTITUTIONS</strong>
-          <small>TRICHY</small>
+          <span className="overline">{tr("AFFILIATED INSTITUTION", "இணைக்கப்பட்ட நிறுவனம்")}</span>
+          <strong>{tr("SRM GROUP OF INSTITUTIONS", "எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம்")}</strong>
+          <small>{tr("TRICHY", "திருச்சி")}</small>
         </div>
       </div>
-      <section className="profile-card"><div className="profile-avatar large">{initials}</div><h1>{displayName}</h1><p>{meta.label}</p><Status tone="green">Active session</Status></section>
-      <div className="profile-scope"><span>AUTHORIZED SCOPE</span><strong>{meta.scope}</strong></div>
-      {session?.email && <div className="profile-detail-row"><span>Mail ID</span><strong>{session.email}</strong></div>}
-      {(role === "security" || role === "warden" || role === "staff") && <div className="profile-detail-row"><span>Phone Number</span><strong>{meta.phoneNumber}</strong></div>}
-      {role === "supervisor" && <div className="profile-detail-row"><span>Phone Number</span><strong>{meta.phoneNumber}</strong></div>}
+      <section className="profile-card"><div className="profile-avatar large">{initials}</div><h1>{displayName}</h1><p>{translateRoleLabel(isTamil, role, meta.label)}</p><Status tone="green">{tr("Active session", "செயலில் உள்ள அமர்வு")}</Status></section>
+      <div className="profile-scope"><span>{tr("AUTHORIZED SCOPE", "அங்கீகரிக்கப்பட்ட வரம்பு")}</span><strong>{scopeText}</strong></div>
+      {session?.email && <div className="profile-detail-row"><span>{tr("Mail ID", "மின்னஞ்சல்")}</span><strong>{session.email}</strong></div>}
+      {(role === "security" || role === "warden" || role === "staff") && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{meta.phoneNumber}</strong></div>}
+      {role === "supervisor" && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{meta.phoneNumber}</strong></div>}
       {(role === "students" || role === "welfare" || role === "cso" || role === "manager" || role === "access-supervisor") && <div className="profile-detail-row"><span>Phone Number</span><strong>{meta.phoneNumber}</strong></div>}
-      <Button variant="danger" onClick={onLogout} icon={<LogOut size={17} />}>Log out</Button>
+      <Button variant="danger" onClick={onLogout} icon={<LogOut size={17} />}>{tr("Log out", "வெளியேறு")}</Button>
     </div>
   </>;
+}
+
+function UnauthorizedNotifiedScreen({ go }: { go: (screen: Screen) => void }) {
+  const { tr } = useLanguage();
+  return (
+    <div className="success-page">
+      <div className="success-symbol warning-symbol">
+        <ShieldAlert size={38} />
+      </div>
+      <Status tone="amber">{tr("CAMPUS SUPERVISOR NOTIFIED", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
+      <h1>{tr("Unauthorized Event Recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1>
+      <p>{tr("Campus Supervisor has been notified.", "வளாக மேற்பார்வையாளருக்குத் தகவல் அனுப்பப்பட்டது.")}</p>
+      <Button onClick={() => go("scan")}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button>
+      <Button variant="secondary" onClick={() => go("home")}>{tr("Return home", "முகப்புக்குத் திரும்பு")}</Button>
+    </div>
+  );
 }
 
 export default function App() {
@@ -8026,18 +8444,7 @@ export default function App() {
     else if (screen === "identity") content = <IdentityResult role={role} go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} />;
     else if (screen === "unauthorised") {
       if (role === "security" || role === "warden") {
-        content = (
-          <div className="success-page">
-            <div className="success-symbol warning-symbol">
-              <ShieldAlert size={38} />
-            </div>
-            <Status tone="amber">CAMPUS SUPERVISOR NOTIFIED</Status>
-            <h1>Unauthorized Event Recorded</h1>
-            <p>Campus Supervisor has been notified.</p>
-            <Button onClick={() => go("scan")}>Scan next person</Button>
-            <Button variant="secondary" onClick={() => go("home")}>Return home</Button>
-          </div>
-        );
+        content = <UnauthorizedNotifiedScreen go={go} />;
       } else {
         content = <UnauthorizedForm role={role} go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
       }
@@ -8133,5 +8540,11 @@ export default function App() {
 
   const navScreens: Screen[] = ["home", "scan", "logs", "workload", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "welfare-logs", "manager-students", "admin-audit-logs", "admin-access-settings", "admin-bulk-students", "admin-securities", "accommodation-details"];
   const showNav = screen !== "login" && (navScreens.includes(screen) || (role === "manager" && screen === "profile"));
-  return <div className="app-shell"><Page role={role} active={screen} go={go} nav={showNav}>{content}</Page></div>;
+  return (
+    <LanguageProvider activeRole={screen === "login" || screen === "forgot" ? "" : role}>
+      <div className="app-shell">
+        <Page role={role} active={screen} go={go} nav={showNav}>{content}</Page>
+      </div>
+    </LanguageProvider>
+  );
 }

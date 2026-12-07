@@ -46,6 +46,16 @@ def ensure_accommodation_columns():
                     if col_name not in existing_cols:
                         conn.exec_driver_sql(f"ALTER TABLE students ADD COLUMN {col_name} {col_type}")
 
+                rpt_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(reports)").fetchall()}
+                for col_name, col_type in [
+                    ("maintenance_comments", "TEXT"),
+                    ("maintenance_by_name", "VARCHAR(150)"),
+                    ("maintenance_by_id", "VARCHAR(100)"),
+                    ("maintenance_at", "DATETIME"),
+                ]:
+                    if rpt_cols and col_name not in rpt_cols:
+                        conn.exec_driver_sql(f"ALTER TABLE reports ADD COLUMN {col_name} {col_type}")
+
                 phone_seeds = {
                     "23MED0412": "+91 98765 12041",
                     "23AHS0185": "+91 98765 12185",
@@ -149,6 +159,20 @@ def seed_default_users_if_empty():
             if created > 0:
                 db.commit()
                 print(f"[Seed] Created {created} default role accounts.")
+
+            from app.models.staff import Staff
+            if not db.query(Staff).filter(Staff.employee_id == "EMP-B-1042").first():
+                db.add(
+                    Staff(
+                        employee_id="EMP-B-1042",
+                        name="Pranav Sharma",
+                        department="Mechanical Engineering",
+                        designation="Professor",
+                        institution_id=inst.id,
+                        is_active=True,
+                    )
+                )
+                db.commit()
     except Exception as e:
         print(f"[Seed] Initial users seeding check: {e}")
 

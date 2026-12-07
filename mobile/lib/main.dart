@@ -15,9 +15,12 @@ import 'screens/bulk_visitor_pass_screen.dart';
 import 'screens/supervisor_home_screen.dart';
 import 'screens/alerts_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/language_service.dart';
 import 'widgets/bottom_nav.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await LanguageService.instance.init();
   runApp(const CampusSecureApp());
 }
 
@@ -53,6 +56,7 @@ class _MainNavigatorState extends State<MainNavigator> {
   Map<String, dynamic>? selectedPass;
 
   void _onLoginSuccess(String role, String username, String fullName) {
+    LanguageService.instance.setActiveRole(role);
     setState(() {
       currentRole = role;
       currentUsername = username;
@@ -66,6 +70,7 @@ class _MainNavigatorState extends State<MainNavigator> {
   }
 
   void _onLogout() {
+    LanguageService.instance.setActiveRole('');
     setState(() {
       activeScreen = 'login';
       currentPerson = null;
@@ -238,24 +243,29 @@ class _MainNavigatorState extends State<MainNavigator> {
   Widget build(BuildContext context) {
     final showNav = activeScreen != 'login';
 
-    return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: _buildScreenContent(),
-        ),
-      ),
-      bottomNavigationBar: showNav
-          ? AppBottomNav(
-              role: currentRole,
-              activeScreen: activeScreen,
-              onSelect: (screen) {
-                setState(() {
-                  activeScreen = screen;
-                });
-              },
-            )
-          : null,
+    return ListenableBuilder(
+      listenable: LanguageService.instance,
+      builder: (context, _) {
+        return Scaffold(
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: _buildScreenContent(),
+            ),
+          ),
+          bottomNavigationBar: showNav
+              ? AppBottomNav(
+                  role: currentRole,
+                  activeScreen: activeScreen,
+                  onSelect: (screen) {
+                    setState(() {
+                      activeScreen = screen;
+                    });
+                  },
+                )
+              : null,
+        );
+      },
     );
   }
 }

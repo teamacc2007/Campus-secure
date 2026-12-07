@@ -10,6 +10,8 @@ from app.api.v1.users import router as users_router
 from app.api.v1.notifications import router as notifications_router
 from app.api.v1.ai_recognition import router as ai_router
 from app.api.v1.manager_requests import router as manager_requests_router
+from app.api.v1.reports import router as reports_router
+from app.api.v1.speech import router as speech_router
 
 api_router = APIRouter()
 
@@ -24,3 +26,5 @@ api_router.include_router(users_router)
 api_router.include_router(notifications_router)
 api_router.include_router(ai_router)
 api_router.include_router(manager_requests_router)
+api_router.include_router(reports_router)
+api_router.include_router(speech_router)

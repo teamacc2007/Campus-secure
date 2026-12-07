@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/status_badge.dart';
 
@@ -16,22 +17,38 @@ class LevelOneHomeScreen extends StatelessWidget {
   }) : super(key: key);
 
   String _getRoleTitle() {
-    if (role == 'warden') return 'Hostel Warden Portal';
-    if (role == 'staff') return 'Faculty & Staff Portal';
-    return 'Security Guard Portal';
+    if (role == 'warden') return AppStrings.tr('Hostel Warden Portal', 'விடுதி காப்பாளர் தளம்');
+    if (role == 'staff') return AppStrings.tr('Faculty & Staff Portal', 'ஆசிரியர் & பணியாளர் தளம்');
+    return AppStrings.tr('Security Guard Portal', 'பாதுகாப்பு காவலர் தளம்');
   }
 
   String _getHeroSubtitle() {
-    if (role == 'warden') return 'Hostel Blocks & Resident Verification';
-    if (role == 'staff') return 'Departmental Student Identification';
-    return 'Gate 1 Main Entrance • Active Shift';
+    if (role == 'warden') {
+      return AppStrings.tr(
+        'Hostel Blocks & Resident Verification',
+        'விடுதி தொகுதிகள் & தங்கும் மாணவர் சரிபார்ப்பு',
+      );
+    }
+    if (role == 'staff') {
+      return AppStrings.tr(
+        'Departmental Student Identification',
+        'துறை மாணவர் அடையாளம் காணல்',
+      );
+    }
+    return AppStrings.tr(
+      'Gate 1 Main Entrance • Active Shift',
+      'நுழைவாயில் 1 முதன்மை வாயில் • செயல்பாட்டு பணி',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TopBar(
-        title: 'SRM GROUP OF INSTITUTION TRICHY',
+        title: AppStrings.tr(
+          'SRM GROUP OF INSTITUTION TRICHY',
+          'எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி',
+        ),
         subtitle: _getRoleTitle(),
       ),
       body: SingleChildScrollView(
@@ -72,10 +89,15 @@ class LevelOneHomeScreen extends StatelessWidget {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          const StatusBadge(tone: StatusTone.green, label: 'ON DUTY'),
+                          StatusBadge(
+                            tone: StatusTone.green,
+                            label: AppStrings.tr('ON DUTY', 'பணியில்'),
+                          ),
                           const SizedBox(width: 8),
                           Text(
-                            role == 'security' ? 'SG-101 • Gate 1' : 'Verified Staff',
+                            role == 'security'
+                                ? AppStrings.tr('SG-101 • Gate 1', 'SG-101 • வாயில் 1')
+                                : AppStrings.tr('Verified Staff', 'சரிபார்க்கப்பட்ட பணியாளர்'),
                             style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
                           ),
                         ],
@@ -108,9 +130,9 @@ class LevelOneHomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'ACCESS POINT MONITORING',
-                    style: TextStyle(color: Color(0xFFBDD4F4), fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1),
+                  Text(
+                    AppStrings.tr('ACCESS POINT MONITORING', 'நுழைவுப் புள்ளி கண்காணிப்பு'),
+                    style: const TextStyle(color: Color(0xFFBDD4F4), fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1),
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -121,9 +143,9 @@ class LevelOneHomeScreen extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'AI Face Recognition Active',
-                        style: TextStyle(color: Color(0xFFC9DAF3), fontSize: 11),
+                      Text(
+                        AppStrings.tr('AI Face Recognition Active', 'செயற்கை நுண்ணறிவு முக அடையாளம் செயலில்'),
+                        style: const TextStyle(color: Color(0xFFC9DAF3), fontSize: 11),
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -131,7 +153,10 @@ class LevelOneHomeScreen extends StatelessWidget {
                           color: Colors.white.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Text('Live Online', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
+                        child: Text(
+                          AppStrings.tr('Live Online', 'நேரலை இணைப்பு'),
+                          style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ],
                   ),
@@ -141,9 +166,9 @@ class LevelOneHomeScreen extends StatelessWidget {
             const SizedBox(height: 20),
 
             // Action Buttons
-            const Text(
-              'Quick Verification Actions',
-              style: TextStyle(color: AppColors.text, fontSize: 14, fontWeight: FontWeight.w700),
+            Text(
+              AppStrings.tr('Quick Verification Actions', 'விரைவு சரிபார்ப்பு செயல்கள்'),
+              style: const TextStyle(color: AppColors.text, fontSize: 14, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
 
@@ -183,15 +208,18 @@ class LevelOneHomeScreen extends StatelessWidget {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
+                        children: [
                           Text(
-                            'Scan Face or Register ID',
-                            style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                            AppStrings.tr('Scan Face or Register ID', 'முகம் அல்லது பதிவு எண் ஸ்கேன்'),
+                            style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
-                            'Verify student, faculty, or visitor entry',
-                            style: TextStyle(color: Color(0xFFCADCF8), fontSize: 11),
+                            AppStrings.tr(
+                              'Verify student, faculty, or visitor entry',
+                              'மாணவர், ஆசிரியர் அல்லது பார்வையாளர் நுழைவைச் சரிபார்க்கவும்',
+                            ),
+                            style: const TextStyle(color: Color(0xFFCADCF8), fontSize: 11),
                           ),
                         ],
                       ),
@@ -229,9 +257,18 @@ class LevelOneHomeScreen extends StatelessWidget {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text('View Entry & Exit Logs', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text)),
-                          Text('Check today’s campus activity history', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                        children: [
+                          Text(
+                            AppStrings.tr('View Entry & Exit Logs', 'நுழைவு & வெளியேறும் பதிவுகளைப் பார்க்க'),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text),
+                          ),
+                          Text(
+                            AppStrings.tr(
+                              'Check today’s campus activity history',
+                              'இன்றைய வளாக செயல்பாட்டு வரலாற்றைச் சரிபார்க்கவும்',
+                            ),
+                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                          ),
                         ],
                       ),
                     ),
@@ -268,9 +305,18 @@ class LevelOneHomeScreen extends StatelessWidget {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text('Log Unauthorized Entry', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text)),
-                          Text('Report unverified attempt to campus supervisor', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                        children: [
+                          Text(
+                            AppStrings.tr('Log Unauthorized Entry', 'அனுமதியற்ற நுழைவைப் பதிவு செய்க'),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text),
+                          ),
+                          Text(
+                            AppStrings.tr(
+                              'Report unverified attempt to campus supervisor',
+                              'சரிபார்க்கப்படாத முயற்சியை வளாக மேற்பார்வையாளருக்குப் புகாரளிக்கவும்',
+                            ),
+                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                          ),
                         ],
                       ),
                     ),
@@ -293,30 +339,42 @@ class LevelOneHomeScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Column(
-                      children: const [
-                        Text('148', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.text)),
-                        SizedBox(height: 2),
-                        Text('Today Entries', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                      children: [
+                        const Text('148', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.text)),
+                        const SizedBox(height: 2),
+                        Text(
+                          AppStrings.tr('Today Entries', 'இன்றைய நுழைவுகள்'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                        ),
                       ],
                     ),
                   ),
                   Container(width: 1, height: 28, color: AppColors.line),
                   Expanded(
                     child: Column(
-                      children: const [
-                        Text('12', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.blue)),
-                        SizedBox(height: 2),
-                        Text('Active Passes', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                      children: [
+                        const Text('12', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.blue)),
+                        const SizedBox(height: 2),
+                        Text(
+                          AppStrings.tr('Active Passes', 'செயலில் உள்ள அனுமதிகள்'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                        ),
                       ],
                     ),
                   ),
                   Container(width: 1, height: 28, color: AppColors.line),
                   Expanded(
                     child: Column(
-                      children: const [
-                        Text('1', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.redText)),
-                        SizedBox(height: 2),
-                        Text('Alerts Flagged', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                      children: [
+                        const Text('1', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.redText)),
+                        const SizedBox(height: 2),
+                        Text(
+                          AppStrings.tr('Alerts Flagged', 'குறியிடப்பட்ட எச்சரிக்கைகள்'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                        ),
                       ],
                     ),
                   ),

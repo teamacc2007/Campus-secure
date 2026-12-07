@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/app_button.dart';
 import '../widgets/status_badge.dart';
@@ -20,26 +21,12 @@ class ProfileScreen extends StatelessWidget {
     required this.onLogout,
   }) : super(key: key);
 
-  String _formatRole(String r) {
-    if (r == 'security') return 'Campus Security Personnel';
-    if (r == 'supervisor') return 'Campus Security Supervisor';
-    if (r == 'access' || r == 'access-supervisor') return 'Access & Visitor Supervisor';
-    if (r == 'warden') return 'Hostel Warden';
-    if (r == 'staff') return 'Faculty Member';
-    if (r == 'students') return 'Student Affairs Officer';
-    if (r == 'welfare') return 'Student Welfare Officer';
-    if (r == 'admin') return 'System Administrator';
-    if (r == 'cso') return 'Chief Security Officer';
-    if (r == 'manager') return 'Institute General Manager';
-    return r.toUpperCase();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TopBar(
-        title: 'USER PROFILE',
-        subtitle: 'Security Credentials & Access Scope',
+        title: AppStrings.tr('USER PROFILE', 'பயனர் சுயவிவரம்'),
+        subtitle: AppStrings.tr('Security Credentials & Access Scope', 'பாதுகாப்பு சான்றுகள் & அணுகல் வரம்பு'),
         onBack: onBack,
       ),
       body: SingleChildScrollView(
@@ -81,22 +68,34 @@ class ProfileScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _formatRole(role),
+                    AppStrings.translateRole(role),
                     style: const TextStyle(color: AppColors.blue, fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 6),
-                  const StatusBadge(tone: StatusTone.green, label: 'ACTIVE SESSION'),
+                  StatusBadge(
+                    tone: StatusTone.green,
+                    label: AppStrings.tr('ACTIVE SESSION', 'செயலில் உள்ள அமர்வு'),
+                  ),
                   const SizedBox(height: 16),
                   const Divider(color: AppColors.line),
                   const SizedBox(height: 12),
 
-                  _infoRow('Username', username),
+                  _infoRow(AppStrings.tr('Username', 'பயனர் பெயர்'), username),
                   const SizedBox(height: 8),
-                  _infoRow('Institution', 'SRM GROUP OF INSTITUTION TRICHY'),
+                  _infoRow(
+                    AppStrings.tr('Institution', 'நிறுவனம்'),
+                    AppStrings.tr(
+                      'SRM GROUP OF INSTITUTION TRICHY',
+                      'எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி',
+                    ),
+                  ),
                   const SizedBox(height: 8),
-                  _infoRow('Campus Code', 'SRM-TRICHY-01'),
+                  _infoRow(AppStrings.tr('Campus Code', 'வளாகக் குறியீடு'), 'SRM-TRICHY-01'),
                   const SizedBox(height: 8),
-                  _infoRow('Access Zone', 'Main Campus & Hospital Gates'),
+                  _infoRow(
+                    AppStrings.tr('Access Zone', 'அணுகல் மண்டலம்'),
+                    AppStrings.tr('Main Campus & Hospital Gates', 'முதன்மை வளாகம் & மருத்துவமனை வாயில்கள்'),
+                  ),
                 ],
               ),
             ),
@@ -104,7 +103,7 @@ class ProfileScreen extends StatelessWidget {
 
             // Logout Button
             AppButton(
-              text: 'Sign Out of Portal',
+              text: AppStrings.tr('Sign Out of Portal', 'தளத்திலிருந்து வெளியேறு'),
               variant: ButtonVariant.danger,
               onPressed: onLogout,
               icon: const Icon(Icons.logout, size: 16, color: AppColors.redText),

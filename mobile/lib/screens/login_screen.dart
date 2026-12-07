@@ -198,7 +198,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       // Role Grid (2 columns)
                       GridView.builder(
                         shrinkWrap: true,
-                        physics: const NeverScrollableScrollExceptionScrollPhysics(),
+                        physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 2,
                           crossAxisSpacing: 8,

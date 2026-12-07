@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/status_badge.dart';
@@ -71,8 +72,8 @@ class _LogsScreenState extends State<LogsScreen> {
 
     return Scaffold(
       appBar: TopBar(
-        title: 'CAMPUS ACCESS LOGS',
-        subtitle: 'Entry & Exit Verification History',
+        title: AppStrings.tr('CAMPUS ACCESS LOGS', 'வளாக நுழைவுப் பதிவுகள்'),
+        subtitle: AppStrings.tr('Entry & Exit Verification History', 'நுழைவு & வெளியேறும் சரிபார்ப்பு வரலாறு'),
         onBack: widget.onBack,
         action: IconButton(
           icon: const Icon(Icons.refresh, color: AppColors.blue, size: 20),
@@ -91,7 +92,7 @@ class _LogsScreenState extends State<LogsScreen> {
                   controller: _searchController,
                   onSubmitted: (_) => _loadLogs(),
                   decoration: InputDecoration(
-                    hintText: 'Search name, reg number, or pass...',
+                    hintText: AppStrings.tr('Search name, reg number, or pass...', 'பெயர், பதிவு எண் அல்லது அனுமதி எண்ணைத் தேடு...'),
                     hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                     prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.textMuted),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -107,7 +108,10 @@ class _LogsScreenState extends State<LogsScreen> {
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text(f, style: TextStyle(fontSize: 11, fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500, color: isSelected ? Colors.white : AppColors.text)),
+                          label: Text(
+                            AppStrings.translatePersonType(f),
+                            style: TextStyle(fontSize: 11, fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500, color: isSelected ? Colors.white : AppColors.text),
+                          ),
                           selected: isSelected,
                           selectedColor: AppColors.blue,
                           backgroundColor: AppColors.surface,
@@ -135,7 +139,12 @@ class _LogsScreenState extends State<LogsScreen> {
                 : error != null
                     ? Center(child: Text(error!, style: const TextStyle(color: AppColors.redText)))
                     : logs.isEmpty
-                        ? const Center(child: Text('No access records found', style: TextStyle(color: AppColors.textMuted, fontSize: 13)))
+                        ? Center(
+                            child: Text(
+                              AppStrings.tr('No access records found', 'நுழைவுப் பதிவுகள் எதுவும் இல்லை'),
+                              style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
+                            ),
+                          )
                         : ListView.separated(
                             padding: const EdgeInsets.all(16),
                             itemCount: logs.length,
@@ -170,7 +179,10 @@ class _LogsScreenState extends State<LogsScreen> {
                                                 color: AppColors.blueLight,
                                                 borderRadius: BorderRadius.circular(6),
                                               ),
-                                              child: Text(personType, style: const TextStyle(color: AppColors.blue, fontSize: 9, fontWeight: FontWeight.w700)),
+                                              child: Text(
+                                                AppStrings.translatePersonType(personType),
+                                                style: const TextStyle(color: AppColors.blue, fontSize: 9, fontWeight: FontWeight.w700),
+                                              ),
                                             ),
                                             const SizedBox(width: 8),
                                             Text(ident, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
@@ -178,7 +190,7 @@ class _LogsScreenState extends State<LogsScreen> {
                                         ),
                                         StatusBadge(
                                           tone: _getReviewTone(statusStr),
-                                          label: statusStr,
+                                          label: AppStrings.translateReviewStatus(statusStr),
                                         ),
                                       ],
                                     ),

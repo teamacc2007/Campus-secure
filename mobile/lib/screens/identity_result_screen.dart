@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/app_button.dart';
-import '../widgets/status_badge.dart';
 
 class IdentityResultScreen extends StatelessWidget {
   final Map<String, dynamic> person;
@@ -31,8 +31,10 @@ class IdentityResultScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: TopBar(
-        title: 'VERIFIED IDENTITY',
-        subtitle: isStudent ? 'Student Record Matched' : 'Faculty Record Matched',
+        title: AppStrings.tr('VERIFIED IDENTITY', 'சரிபார்க்கப்பட்ட அடையாளம்'),
+        subtitle: isStudent
+            ? AppStrings.tr('Student Record Matched', 'மாணவர் பதிவு பொருந்தியது')
+            : AppStrings.tr('Faculty Record Matched', 'பணியாளர் பதிவு பொருந்தியது'),
         onBack: onCancel,
       ),
       body: SingleChildScrollView(
@@ -55,14 +57,17 @@ class IdentityResultScreen extends StatelessWidget {
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
+                      children: [
                         Text(
-                          'AUTHORIZED CAMPUS ENTRY',
-                          style: TextStyle(color: AppColors.green, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.5),
+                          AppStrings.tr('AUTHORIZED CAMPUS ENTRY', 'அங்கீகரிக்கப்பட்ட வளாக நுழைவு'),
+                          style: const TextStyle(color: AppColors.green, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.5),
                         ),
                         Text(
-                          'Biometric Match Confirmed • Active Enrolled Status',
-                          style: TextStyle(color: Color(0xFF13593D), fontSize: 11, fontWeight: FontWeight.w500),
+                          AppStrings.tr(
+                            'Biometric Match Confirmed • Active Enrolled Status',
+                            'பயோமெட்ரிக் பொருத்தம் உறுதி • செயலில் உள்ள பதிவு நிலை',
+                          ),
+                          style: const TextStyle(color: Color(0xFF13593D), fontSize: 11, fontWeight: FontWeight.w500),
                         ),
                       ],
                     ),
@@ -97,7 +102,7 @@ class IdentityResultScreen extends StatelessWidget {
                       gradient: const LinearGradient(
                         colors: [Color(0xFF2D72E6), Color(0xFF153C72)],
                         begin: Alignment.topLeft,
-                        end: Alignment.endBottomRight,
+                        end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(22),
                       boxShadow: [
@@ -124,13 +129,13 @@ class IdentityResultScreen extends StatelessWidget {
                   const SizedBox(height: 4),
                   if (isStudent)
                     Text(
-                      'Student · $formattedYear · Batch $batch',
+                      '${AppStrings.tr('Student', 'மாணவர்')} · ${AppStrings.translateYear(formattedYear)} · ${AppStrings.tr('Batch', 'தொகுதி')} $batch',
                       style: const TextStyle(color: Color(0xFF45546B), fontSize: 12, fontWeight: FontWeight.w600),
                     )
                   else
-                    const Text(
-                      'Staff',
-                      style: TextStyle(color: Color(0xFF45546B), fontSize: 12, fontWeight: FontWeight.w600),
+                    Text(
+                      AppStrings.tr('Staff', 'பணியாளர்'),
+                      style: const TextStyle(color: Color(0xFF45546B), fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   const SizedBox(height: 4),
                   Container(
@@ -139,9 +144,12 @@ class IdentityResultScreen extends StatelessWidget {
                       color: AppColors.blueLight,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
-                      'SRM GROUP OF INSTITUTION TRICHY',
-                      style: TextStyle(color: AppColors.blue, fontSize: 11, fontWeight: FontWeight.w700),
+                    child: Text(
+                      AppStrings.tr(
+                        'SRM GROUP OF INSTITUTION TRICHY',
+                        'எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி',
+                      ),
+                      style: const TextStyle(color: AppColors.blue, fontSize: 11, fontWeight: FontWeight.w700),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -149,20 +157,20 @@ class IdentityResultScreen extends StatelessWidget {
                   const SizedBox(height: 12),
 
                   // Detail Rows
-                  _buildDetailRow('Name', name),
+                  _buildDetailRow(AppStrings.tr('Name', 'பெயர்'), name),
                   const SizedBox(height: 8),
-                  _buildDetailRow('Register Number', regNo),
+                  _buildDetailRow(AppStrings.tr('Register Number', 'பதிவு எண்'), regNo),
                   const SizedBox(height: 8),
-                  _buildDetailRow('Department', dept),
+                  _buildDetailRow(AppStrings.tr('Department', 'துறை'), dept),
                   const SizedBox(height: 8),
-                  _buildDetailRow('Academic Year', formattedYear),
+                  _buildDetailRow(AppStrings.tr('Academic Year', 'கல்வி ஆண்டு'), AppStrings.translateYear(formattedYear)),
                   const SizedBox(height: 8),
-                  _buildDetailRow('Batch', batch),
+                  _buildDetailRow(AppStrings.tr('Batch', 'தொகுதி'), batch),
                   const SizedBox(height: 8),
-                  _buildDetailRow('Residence Category', residence),
+                  _buildDetailRow(AppStrings.tr('Residence Category', 'தங்குமிட வகை'), AppStrings.translateResidence(residence)),
                   if (residence == 'Hostel') ...[
                     const SizedBox(height: 8),
-                    _buildDetailRow('Hostel & Room', '$hostel - Room $room'),
+                    _buildDetailRow(AppStrings.tr('Hostel & Room', 'விடுதி & அறை'), '$hostel - ${AppStrings.tr('Room', 'அறை')} $room'),
                   ],
                 ],
               ),
@@ -171,13 +179,13 @@ class IdentityResultScreen extends StatelessWidget {
 
             // Confirm Button
             AppButton(
-              text: 'Confirm & Log Entry',
+              text: AppStrings.tr('Confirm & Log Entry', 'உறுதிசெய்து நுழைவைப் பதிவு செய்க'),
               onPressed: onConfirmEntry,
               icon: const Icon(Icons.check, size: 18, color: Colors.white),
             ),
             const SizedBox(height: 10),
             AppButton(
-              text: 'Cancel',
+              text: AppStrings.tr('Cancel', 'ரத்து செய்'),
               variant: ButtonVariant.secondary,
               onPressed: onCancel,
             ),
@@ -192,7 +200,15 @@ class IdentityResultScreen extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
-        Text(value, style: const TextStyle(color: AppColors.text, fontSize: 12, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: AppColors.text, fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ),
       ],
     );
   }

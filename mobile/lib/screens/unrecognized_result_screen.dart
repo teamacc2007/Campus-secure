@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/app_button.dart';
 
@@ -19,8 +20,8 @@ class UnrecognizedResultScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TopBar(
-        title: 'VERIFICATION RESULT',
-        subtitle: 'Unrecognized Face',
+        title: AppStrings.tr('VERIFICATION RESULT', 'சரிபார்ப்பு முடிவு'),
+        subtitle: AppStrings.tr('Unrecognized Face', 'அடையாளம் காணப்படாத முகம்'),
         onBack: onRetryScan,
       ),
       body: SingleChildScrollView(
@@ -48,24 +49,27 @@ class UnrecognizedResultScreen extends StatelessWidget {
                     child: const Icon(Icons.warning_amber_rounded, color: AppColors.red, size: 28),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Identity Not Recognized',
-                    style: TextStyle(color: AppColors.redText, fontSize: 16, fontWeight: FontWeight.w800),
+                  Text(
+                    AppStrings.tr('Identity Not Recognized', 'அடையாளம் காணப்படவில்லை'),
+                    style: const TextStyle(color: AppColors.redText, fontSize: 16, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'The scanned face does not match any enrolled student or faculty record in the institution database.',
+                  Text(
+                    AppStrings.tr(
+                      'The scanned face does not match any enrolled student or faculty record in the institution database.',
+                      'ஸ்கேன் செய்யப்பட்ட முகம் நிறுவனத் தரவுத்தளத்தில் உள்ள எந்த மாணவர் அல்லது பணியாளர் பதிவுடனும் பொருந்தவில்லை.',
+                    ),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFF8B232C), fontSize: 11, height: 1.4),
+                    style: const TextStyle(color: Color(0xFF8B232C), fontSize: 11, height: 1.4),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 24),
 
-            const Text(
-              'Recommended Security Procedures',
-              style: TextStyle(color: AppColors.text, fontSize: 13, fontWeight: FontWeight.w700),
+            Text(
+              AppStrings.tr('Recommended Security Procedures', 'பரிந்துரைக்கப்பட்ட பாதுகாப்பு நடவடிக்கைகள்'),
+              style: const TextStyle(color: AppColors.text, fontSize: 13, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
 
@@ -95,9 +99,18 @@ class UnrecognizedResultScreen extends StatelessWidget {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text('Verify by Register Number', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text)),
-                          Text('Ask for student physical ID card and verify number', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                        children: [
+                          Text(
+                            AppStrings.tr('Verify by Register Number', 'பதிவு எண் மூலம் சரிபார்க்கவும்'),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text),
+                          ),
+                          Text(
+                            AppStrings.tr(
+                              'Ask for student physical ID card and verify number',
+                              'மாணவரின் அடையாள அட்டையைக் கேட்டு எண்ணைச் சரிபார்க்கவும்',
+                            ),
+                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                          ),
                         ],
                       ),
                     ),
@@ -134,9 +147,18 @@ class UnrecognizedResultScreen extends StatelessWidget {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text('Log Unauthorized Entry', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.redText)),
-                          Text('Notify campus supervisor of security alert', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                        children: [
+                          Text(
+                            AppStrings.tr('Log Unauthorized Entry', 'அனுமதியற்ற நுழைவைப் பதிவு செய்க'),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.redText),
+                          ),
+                          Text(
+                            AppStrings.tr(
+                              'Notify campus supervisor of security alert',
+                              'பாதுகாப்பு எச்சரிக்கையை வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கவும்',
+                            ),
+                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                          ),
                         ],
                       ),
                     ),
@@ -148,7 +170,7 @@ class UnrecognizedResultScreen extends StatelessWidget {
             const SizedBox(height: 24),
 
             AppButton(
-              text: 'Try Face Scan Again',
+              text: AppStrings.tr('Try Face Scan Again', 'மீண்டும் முக ஸ்கேன் முயற்சிக்கவும்'),
               variant: ButtonVariant.secondary,
               onPressed: onRetryScan,
               icon: const Icon(Icons.refresh, size: 16),

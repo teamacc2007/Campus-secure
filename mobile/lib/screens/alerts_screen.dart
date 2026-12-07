@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/status_badge.dart';
-import '../widgets/app_button.dart';
+import '../widgets/voice_comment_field.dart';
 
 class AlertsScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -27,6 +28,12 @@ class _AlertsScreenState extends State<AlertsScreen> {
   void initState() {
     super.initState();
     _loadAlerts();
+  }
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAlerts() async {
@@ -55,32 +62,47 @@ class _AlertsScreenState extends State<AlertsScreen> {
 
   void _showActionDialog(int logId, String actionType) {
     _reasonController.clear();
+    final actionLabel = AppStrings.translateReviewStatus(actionType);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('$actionType Incident Record', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        title: Text(
+          AppStrings.tr(
+            '$actionType Incident Record',
+            '$actionLabel சம்பவப் பதிவு',
+          ),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Enter reason for marking this attempt as $actionType:',
+              AppStrings.tr(
+                'Enter reason for marking this attempt as $actionType:',
+                'இந்த முயற்சியை "$actionLabel" எனக் குறிப்பதற்கான காரணத்தை உள்ளிடவும்:',
+              ),
               style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
             ),
             const SizedBox(height: 10),
-            TextField(
+            VoiceCommentField(
+              fieldId: 'supervisor_alert_review_$logId',
               controller: _reasonController,
               maxLines: 2,
-              style: const TextStyle(fontSize: 12),
-              decoration: InputDecoration(
-                hintText: 'e.g. Identity verified with hostel warden over phone',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              hintText: AppStrings.tr(
+                'e.g. Identity verified with hostel warden over phone',
+                'எ.கா. விடுதி காப்பாளருடன் தொலைபேசியில் அடையாளம் சரிபார்க்கப்பட்டது',
               ),
+              borderRadius: 10,
+              contentPadding: const EdgeInsets.all(10),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(AppStrings.tr('Cancel', 'ரத்து செய்')),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: actionType == 'Verified' ? AppColors.green : AppColors.red,
@@ -89,7 +111,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
               Navigator.pop(ctx);
               await _submitReview(logId, actionType, _reasonController.text.trim());
             },
-            child: Text(actionType, style: const TextStyle(color: Colors.white)),
+            child: Text(actionLabel, style: const TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -101,7 +123,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
       await ApiService.reviewAccessLog(logId, actionType, reason.isNotEmpty ? reason : 'Action taken by Supervisor');
       _loadAlerts();
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to update status: $e')));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.tr('Failed to update status: $e', 'நிலையைப் புதுப்பிக்க முடியவில்லை: $e'),
+          ),
+        ),
+      );
     }
   }
 
@@ -109,8 +138,8 @@ class _AlertsScreenState extends State<AlertsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: TopBar(
-        title: 'SECURITY ALERTS',
-        subtitle: 'Pending Supervisor Verification',
+        title: AppStrings.tr('SECURITY ALERTS', 'பாதுகாப்பு எச்சரிக்கைகள்'),
+        subtitle: AppStrings.tr('Pending Supervisor Verification', 'மேற்பார்வையாளர் சரிபார்ப்பு நிலுவையில்'),
         onBack: widget.onBack,
         action: IconButton(
           icon: const Icon(Icons.refresh, color: AppColors.blue, size: 20),
@@ -125,12 +154,20 @@ class _AlertsScreenState extends State<AlertsScreen> {
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(Icons.check_circle_outline, color: AppColors.green, size: 48),
-                          SizedBox(height: 12),
-                          Text('No Pending Incident Alerts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text)),
-                          SizedBox(height: 4),
-                          Text('All access entries are verified and clear.', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                        children: [
+                          const Icon(Icons.check_circle_outline, color: AppColors.green, size: 48),
+                          const SizedBox(height: 12),
+                          Text(
+                            AppStrings.tr('No Pending Incident Alerts', 'நிலுவையில் உள்ள சம்பவ எச்சரிக்கைகள் இல்லை'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            AppStrings.tr('All access entries are verified and clear.', 'அனைத்து நுழைவுப் பதிவுகளும் சரிபார்க்கப்பட்டு தெளிவாக உள்ளன.'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                          ),
                         ],
                       ),
                     )
@@ -164,13 +201,22 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(recordId, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.navy)),
-                                  const StatusBadge(tone: StatusTone.amber, label: 'PENDING VERIFICATION'),
+                                  StatusBadge(
+                                    tone: StatusTone.amber,
+                                    label: AppStrings.tr('PENDING VERIFICATION', 'சரிபார்ப்பு நிலுவையில்'),
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 8),
                               Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text)),
                               const SizedBox(height: 2),
-                              Text('Flagged at: $location • Reported by: $guard', style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                              Text(
+                                AppStrings.tr(
+                                  'Flagged at: $location • Reported by: $guard',
+                                  'குறியிடப்பட்ட இடம்: $location • புகார் செய்தவர்: $guard',
+                                ),
+                                style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                              ),
                               const SizedBox(height: 10),
 
                               Container(
@@ -201,7 +247,11 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                       ),
                                       onPressed: () => _showActionDialog(id, 'Verified'),
-                                      child: const Text('Verify & Clear', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                      child: Text(
+                                        AppStrings.tr('Verify & Clear', 'சரிபார்த்து முடி'),
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -213,7 +263,11 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                       ),
                                       onPressed: () => _showActionDialog(id, 'Unauthorised'),
-                                      child: const Text('Confirm Unauthorized', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                      child: Text(
+                                        AppStrings.tr('Confirm Unauthorized', 'அனுமதியற்றது என உறுதிசெய்'),
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                      ),
                                     ),
                                   ),
                                 ],

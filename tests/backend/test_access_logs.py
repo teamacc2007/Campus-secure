@@ -325,3 +325,48 @@ def test_unauthorised_without_optional_vehicle(supervisor_token, security_token)
     assert last_action["full_name"] == "Suresh Raina"
     assert last_action["vehicle_number"] is None
     assert last_action["location"] == "Hospital"
+
+
+def test_tamil_unicode_notes_and_review_roundtrip(supervisor_token, security_token):
+    tamil_security_note = "Phone: 9876543210. அடையாள அட்டை இல்லை - Main gate security observation"
+    sec_res = client.post(
+        "/api/v1/access-logs/",
+        json={
+            "person_type": "Unauthorized",
+            "name": "Unknown Individual",
+            "identifier_value": "9876543210",
+            "phone_number": "9876543210",
+            "location_block": "Gate 1 Main Entrance",
+            "event_type": "ENTRY",
+            "verification_method": "Manual Security Flag",
+            "verification_status": "Unauthorized",
+            "review_status": "Pending Verification",
+            "flag_reason": tamil_security_note,
+        },
+        headers={"Authorization": f"Bearer {security_token}"},
+    )
+    assert sec_res.status_code == 201
+    created = sec_res.json()
+    log_id = created["id"]
+    assert created["flag_reason"] == tamil_security_note
+
+    tamil_supervisor_reason = "விடுதி காப்பாளருடன் தொலைபேசியில் சரிபார்க்கப்பட்டது - Verified"
+    sup_res = client.post(
+        f"/api/v1/access-logs/{log_id}/review",
+        json={"action_type": "Verified", "reason": tamil_supervisor_reason},
+        headers={"Authorization": f"Bearer {supervisor_token}"},
+    )
+    assert sup_res.status_code == 200
+    reviewed = sup_res.json()
+    assert reviewed["review_actions"][-1]["reason"] == tamil_supervisor_reason
+
+    list_res = client.get(
+        "/api/v1/access-logs/",
+        params={"query": "9876543210"},
+        headers={"Authorization": f"Bearer {supervisor_token}"},
+    )
+    assert list_res.status_code == 200
+    matched = [r for r in list_res.json() if r["id"] == log_id]
+    assert len(matched) == 1
+    assert matched[0]["flag_reason"] == tamil_security_note
+    assert matched[0]["review_actions"][-1]["reason"] == tamil_supervisor_reason

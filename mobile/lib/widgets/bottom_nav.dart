@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
+import '../services/language_service.dart';
 
 class BottomNavItem {
   final String id;
@@ -108,48 +110,56 @@ class AppBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = _getMenuItems();
+    return ListenableBuilder(
+      listenable: LanguageService.instance,
+      builder: (context, _) {
+        final items = _getMenuItems();
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.97),
-        border: const Border(top: BorderSide(color: AppColors.line, width: 1)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: items.map((item) {
-              final isActive = activeScreen == item.id;
-              final color = isActive ? AppColors.blue : const Color(0xFF8A97A8);
-
-              return Expanded(
-                child: InkWell(
-                  onTap: () => onSelect(item.id),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(item.icon, size: 22, color: color),
-                      const SizedBox(height: 4),
-                      Text(
-                        item.label,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 10,
-                          fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.97),
+            border: const Border(top: BorderSide(color: AppColors.line, width: 1)),
           ),
-        ),
-      ),
+          child: SafeArea(
+            top: false,
+            child: Container(
+              height: 64,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: items.map((item) {
+                  final isActive = activeScreen == item.id;
+                  final color = isActive ? AppColors.blue : const Color(0xFF8A97A8);
+                  final label = AppStrings.translateNavLabel(role, item.id, item.label);
+
+                  return Expanded(
+                    child: InkWell(
+                      onTap: () => onSelect(item.id),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(item.icon, size: 22, color: color),
+                          const SizedBox(height: 4),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 10,
+                              fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

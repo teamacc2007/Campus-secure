@@ -344,7 +344,7 @@ class _BulkVisitorPassScreenState extends State<BulkVisitorPassScreen> {
               const SizedBox(height: 12),
               ListView.separated(
                 shrinkWrap: true,
-                physics: const NeverScrollableScrollExceptionScrollPhysics(),
+                physics: const NeverScrollableScrollPhysics(),
                 itemCount: records.take(5).length,
                 separatorBuilder: (_, __) => const Divider(color: AppColors.line),
                 itemBuilder: (context, index) {

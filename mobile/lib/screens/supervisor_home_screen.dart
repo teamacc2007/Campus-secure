@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
+import '../l10n/app_strings.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/status_badge.dart';
 
@@ -16,9 +17,12 @@ class SupervisorHomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: const TopBar(
-        title: 'CAMPUS SUPERVISOR',
-        subtitle: 'Security Oversight & Guard Management',
+      appBar: TopBar(
+        title: AppStrings.tr('CAMPUS SUPERVISOR', 'வளாக மேற்பார்வையாளர்'),
+        subtitle: AppStrings.tr(
+          'Security Oversight & Guard Management',
+          'பாதுகாப்பு கண்காணிப்பு & காவலர் மேலாண்மை',
+        ),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
@@ -46,17 +50,36 @@ class SupervisorHomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('SECURITY OPERATIONS CENTER', style: TextStyle(color: Color(0xFFBDD4F4), fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                  Text(
+                    AppStrings.tr('SECURITY OPERATIONS CENTER', 'பாதுகாப்பு செயல்பாட்டு மையம்'),
+                    style: const TextStyle(color: Color(0xFFBDD4F4), fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1),
+                  ),
                   const SizedBox(height: 6),
-                  Text('Supervisor $fullName', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(
+                    AppStrings.tr('Supervisor $fullName', 'மேற்பார்வையாளர் $fullName'),
+                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 2),
-                  const Text('Zone A - North Campus & Main Gates', style: TextStyle(color: Color(0xFFC9DAF3), fontSize: 11)),
+                  Text(
+                    AppStrings.tr(
+                      'Zone A - North Campus & Main Gates',
+                      'மண்டலம் A - வடக்கு வளாகம் & முதன்மை வாயில்கள்',
+                    ),
+                    style: const TextStyle(color: Color(0xFFC9DAF3), fontSize: 11),
+                  ),
                   const SizedBox(height: 14),
-                  Row(
-                    children: const [
-                      StatusBadge(tone: StatusTone.green, label: '4 GUARDS ON DUTY'),
-                      SizedBox(width: 8),
-                      StatusBadge(tone: StatusTone.amber, label: '1 PENDING ALERT'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      StatusBadge(
+                        tone: StatusTone.green,
+                        label: AppStrings.tr('4 GUARDS ON DUTY', '4 காவலர்கள் பணியில்'),
+                      ),
+                      StatusBadge(
+                        tone: StatusTone.amber,
+                        label: AppStrings.tr('1 PENDING ALERT', '1 நிலுவை எச்சரிக்கை'),
+                      ),
                     ],
                   ),
                 ],
@@ -64,12 +87,18 @@ class SupervisorHomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            const Text('Supervisory Management', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text)),
+            Text(
+              AppStrings.tr('Supervisory Management', 'மேற்பார்வை மேலாண்மை'),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text),
+            ),
             const SizedBox(height: 10),
 
             _actionCard(
-              title: 'Review Incident Alerts',
-              desc: 'Investigate and verify flagged unauthorized entries',
+              title: AppStrings.tr('Review Incident Alerts', 'சம்பவ எச்சரிக்கைகளை மதிப்பாய்வு செய்க'),
+              desc: AppStrings.tr(
+                'Investigate and verify flagged unauthorized entries',
+                'குறியிடப்பட்ட அனுமதியற்ற நுழைவுகளை விசாரித்து சரிபார்க்கவும்',
+              ),
               icon: Icons.shield_outlined,
               iconColor: AppColors.amber,
               iconBg: AppColors.amberBg,
@@ -78,8 +107,11 @@ class SupervisorHomeScreen extends StatelessWidget {
             const SizedBox(height: 10),
 
             _actionCard(
-              title: 'Guard Workload & Shift Assignments',
-              desc: 'Monitor active guard posts, gate duties, and shift hours',
+              title: AppStrings.tr('Guard Workload & Shift Assignments', 'காவலர் பணிச்சுமை & ஷிப்ட் ஒதுக்கீடுகள்'),
+              desc: AppStrings.tr(
+                'Monitor active guard posts, gate duties, and shift hours',
+                'செயலில் உள்ள காவலர் நிலைகள், வாயில் பணிகள் மற்றும் பணி நேரங்களைக் கண்காணிக்கவும்',
+              ),
               icon: Icons.people_outline,
               iconColor: AppColors.blue,
               iconBg: AppColors.blueLight,
@@ -88,8 +120,11 @@ class SupervisorHomeScreen extends StatelessWidget {
             const SizedBox(height: 10),
 
             _actionCard(
-              title: 'Enroll New Security Guard',
-              desc: 'Register guard profile, phone number, and assign gate',
+              title: AppStrings.tr('Enroll New Security Guard', 'புதிய பாதுகாப்பு காவலரைப் பதிவு செய்க'),
+              desc: AppStrings.tr(
+                'Register guard profile, phone number, and assign gate',
+                'காவலர் விவரம், தொலைபேசி எண் பதிவு செய்து வாயில் ஒதுக்கவும்',
+              ),
               icon: Icons.person_add_outlined,
               iconColor: AppColors.green,
               iconBg: AppColors.greenBg,
@@ -98,8 +133,11 @@ class SupervisorHomeScreen extends StatelessWidget {
             const SizedBox(height: 10),
 
             _actionCard(
-              title: 'Security Audit Records',
-              desc: 'View comprehensive verification and revocation trail',
+              title: AppStrings.tr('Security Audit Records', 'பாதுகாப்பு தணிக்கை பதிவுகள்'),
+              desc: AppStrings.tr(
+                'View comprehensive verification and revocation trail',
+                'முழுமையான சரிபார்ப்பு மற்றும் ரத்து பதிவுகளைப் பார்க்கவும்',
+              ),
               icon: Icons.verified_user_outlined,
               iconColor: AppColors.navy,
               iconBg: const Color(0xFFEDF1F5),

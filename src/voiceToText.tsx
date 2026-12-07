@@ -1,0 +1,863 @@
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { Loader2, Mic, Square } from "lucide-react";
+import { API_BASE_URL } from "./apiConfig";
+import { getStoredSession } from "./authSession";
+import { useLanguage } from "./i18n";
+
+export type SpeechLocale = "ta-IN" | "en-IN";
+
+export type VoiceErrorCode =
+  | "unsupported"
+  | "insecure-context"
+  | "permission-denied"
+  | "no-speech"
+  | "network"
+  | "service-unavailable"
+  | "audio-capture"
+  | "tamil-failed"
+  | "english-failed"
+  | "failed";
+
+export function mergeDictatedText(baseText: string, recognizedWords: string): string {
+  const incoming = recognizedWords.trim();
+  if (!incoming) return baseText;
+  if (!baseText.trim()) return incoming;
+  if (baseText.endsWith(" ") || baseText.endsWith("\n")) {
+    return `${baseText}${incoming}`;
+  }
+  return `${baseText} ${incoming}`;
+}
+
+export function mapSpeechError(errorCode: string | undefined, locale?: SpeechLocale): VoiceErrorCode {
+  const code = (errorCode || "").toLowerCase();
+  if (code === "not-allowed" || code === "service-not-allowed" || code.includes("permission")) {
+    return "permission-denied";
+  }
+  if (code === "no-speech" || code === "no_match") {
+    return "no-speech";
+  }
+  if (code === "network") {
+    return "network";
+  }
+  if (code === "audio-capture" || code === "notfounderror") {
+    return "audio-capture";
+  }
+  if (locale === "ta-IN") return "tamil-failed";
+  if (locale === "en-IN") return "english-failed";
+  return "failed";
+}
+
+function getSpeechRecognitionConstructor(): (new () => any) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => any;
+    webkitSpeechRecognition?: new () => any;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
+function canRecordAudioInBrowser(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof window !== "undefined" &&
+    Boolean(
+      window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    )
+  );
+}
+
+/**
+ * Downsamples Float32 PCM chunks to 16 kHz mono 16-bit WAV bytes and normalizes
+ * quiet microphone captures so Tamil (ta-IN) and English (en-IN) STT recognize accurately.
+ */
+export function encodeWav16kHz(chunks: Float32Array[], inputSampleRate: number): Blob {
+  let totalLength = 0;
+  for (const c of chunks) totalLength += c.length;
+  const merged = new Float32Array(totalLength);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+
+  const targetRate = 16000;
+  let samples: Float32Array;
+  if (inputSampleRate === targetRate || merged.length === 0) {
+    samples = merged;
+  } else {
+    const ratio = inputSampleRate / targetRate;
+    const outLen = Math.max(1, Math.round(merged.length / ratio));
+    samples = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i += 1) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(merged.length, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      let count = 0;
+      for (let j = start; j < end; j += 1) {
+        sum += merged[j];
+        count += 1;
+      }
+      samples[i] = count > 0 ? sum / count : merged[Math.min(start, merged.length - 1)];
+    }
+  }
+
+  let maxPeak = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const abs = Math.abs(samples[i]);
+    if (abs > maxPeak) maxPeak = abs;
+  }
+  const gain = maxPeak > 0.0001 && maxPeak < 0.45 ? Math.min(30, 0.75 / maxPeak) : 1;
+
+  const pcmByteLength = samples.length * 2;
+  const buffer = new ArrayBuffer(44 + pcmByteLength);
+  const view = new DataView(buffer);
+
+  const writeString = (pos: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(pos + i, str.charCodeAt(i));
+    }
+  };
+
+  writeString(0, "RIFF");
+  view.setUint32(4, 36 + pcmByteLength, true);
+  writeString(8, "WAVE");
+  writeString(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeString(36, "data");
+  view.setUint32(40, pcmByteLength, true);
+
+  let writePos = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i] * gain));
+    view.setInt16(writePos, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    writePos += 2;
+  }
+
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+async function getOptionalAuthHeader(): Promise<Record<string, string>> {
+  try {
+    const stored = await getStoredSession();
+    if (stored?.token) {
+      return { Authorization: `Bearer ${stored.token}` };
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const tok = localStorage.getItem("campus_token");
+    if (tok) return { Authorization: `Bearer ${tok}` };
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+// Single-active-field coordinator so voice input in one field can never populate another.
+let activeCoordinator: { fieldId: string; stop: () => void } | null = null;
+
+export function VoiceCommentField({
+  fieldId,
+  value,
+  onChangeValue,
+  placeholder,
+  rows = 3,
+  as = "textarea",
+  disabled = false,
+  className = "",
+}: {
+  fieldId?: string;
+  value: string;
+  onChangeValue: (nextValue: string) => void;
+  placeholder?: string;
+  rows?: number;
+  as?: "textarea" | "input";
+  disabled?: boolean;
+  className?: string;
+}) {
+  const autoId = useId();
+  const effectiveFieldId = fieldId || `voice-field-${autoId}`;
+  const { isTamil, tr } = useLanguage();
+
+  const [speechLocale, setSpeechLocale] = useState<SpeechLocale>(() =>
+    isTamil ? "ta-IN" : "en-IN"
+  );
+  const [isListening, setIsListening] = useState(false);
+  const [heardVoice, setHeardVoice] = useState(false);
+  const [pendingUploads, setPendingUploads] = useState(0);
+  const [errorCode, setErrorCode] = useState<VoiceErrorCode | null>(null);
+
+  const recognitionRef = useRef<any>(null);
+  const recorderCleanupRef = useRef<(() => void) | null>(null);
+  const recorderStopFlushRef = useRef<(() => Promise<void>) | null>(null);
+  const audioPipelineRef = useRef<{
+    audioCtx: AudioContext;
+    source: MediaStreamAudioSourceNode;
+    processor: ScriptProcessorNode;
+    muteGain: GainNode;
+  } | null>(null);
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const baseTextRef = useRef<string>(value);
+  const latestValueRef = useRef<string>(value);
+  const onChangeRef = useRef(onChangeValue);
+  const userStoppedRef = useRef<boolean>(false);
+  const sessionTokenRef = useRef<number>(0);
+
+  latestValueRef.current = value;
+  onChangeRef.current = onChangeValue;
+  const isTranscribing = pendingUploads > 0;
+
+  // Synchronize default voice locale with the portal language switcher only when idle
+  // so language never switches arbitrarily mid-dictation.
+  useEffect(() => {
+    if (!isListening && pendingUploads === 0) {
+      setSpeechLocale(isTamil ? "ta-IN" : "en-IN");
+    }
+  }, [isTamil, isListening, pendingUploads]);
+
+  const teardownWebSpeech = () => {
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (rec) {
+      try {
+        rec.stop();
+      } catch {
+        try {
+          rec.abort();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+    }
+  };
+
+  const stopSession = () => {
+    userStoppedRef.current = true;
+    sessionTokenRef.current += 1;
+    teardownWebSpeech();
+
+    if (recorderStopFlushRef.current) {
+      const flushFn = recorderStopFlushRef.current;
+      recorderStopFlushRef.current = null;
+      void flushFn();
+    } else if (recorderCleanupRef.current) {
+      recorderCleanupRef.current();
+      recorderCleanupRef.current = null;
+    }
+
+    if (activeCoordinator?.fieldId === effectiveFieldId) {
+      activeCoordinator = null;
+    }
+    setIsListening(false);
+    setHeardVoice(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      userStoppedRef.current = true;
+      sessionTokenRef.current += 1;
+      teardownWebSpeech();
+      if (recorderCleanupRef.current) {
+        recorderCleanupRef.current();
+        recorderCleanupRef.current = null;
+      }
+      recorderStopFlushRef.current = null;
+      if (activeCoordinator?.fieldId === effectiveFieldId) {
+        activeCoordinator = null;
+      }
+    };
+  }, [effectiveFieldId]);
+
+  const enqueueChunkTranscription = (
+    chunksToSend: Float32Array[],
+    sampleRate: number,
+    locale: SpeechLocale,
+    isFinalStopFlush: boolean
+  ) => {
+    if (chunksToSend.length === 0) return;
+
+    const wavBlob = encodeWav16kHz(chunksToSend, sampleRate);
+    setPendingUploads((n) => n + 1);
+
+    uploadQueueRef.current = uploadQueueRef.current
+      .then(async () => {
+        const form = new FormData();
+        form.append("file", wavBlob, "voice.wav");
+        form.append("language", locale);
+        form.append("allow_fallback", "false");
+
+        const authHeader = await getOptionalAuthHeader();
+        const resp = await fetch(`${API_BASE_URL}/api/v1/speech/transcribe`, {
+          method: "POST",
+          headers: authHeader,
+          body: form,
+        });
+        if (!resp.ok) {
+          if (resp.status === 503) {
+            setErrorCode("service-unavailable");
+          } else {
+            setErrorCode(locale === "ta-IN" ? "tamil-failed" : "english-failed");
+          }
+          return;
+        }
+        const data = (await resp.json()) as { text?: string; no_speech?: boolean };
+        const text = (data.text || "").trim();
+        if (text) {
+          setErrorCode(null);
+          const merged = mergeDictatedText(latestValueRef.current, text);
+          latestValueRef.current = merged;
+          onChangeRef.current(merged);
+        } else if (isFinalStopFlush && !latestValueRef.current.trim()) {
+          setErrorCode(locale === "ta-IN" ? "tamil-failed" : "english-failed");
+        }
+      })
+      .catch(() => {
+        setErrorCode(
+          typeof navigator !== "undefined" && !navigator.onLine ? "network" : "service-unavailable"
+        );
+      })
+      .finally(() => {
+        setPendingUploads((n) => Math.max(0, n - 1));
+      });
+  };
+
+  const startLiveWavRecorder = async (
+    locale: SpeechLocale,
+    token: number,
+    audioCtx: AudioContext
+  ) => {
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        });
+      } catch (constraintErr: any) {
+        const name = String(constraintErr?.name || "").toLowerCase();
+        if (name.includes("notallowed") || name.includes("permission")) {
+          throw constraintErr;
+        }
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+
+      if (sessionTokenRef.current !== token) {
+        stream.getTracks().forEach((t) => t.stop());
+        if (audioCtx.state !== "closed") {
+          void audioCtx.close().catch(() => {});
+        }
+        return;
+      }
+
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume();
+      }
+
+      const source = audioCtx.createMediaStreamSource(stream);
+      const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      const muteGain = audioCtx.createGain();
+      muteGain.gain.value = 0;
+      audioPipelineRef.current = { audioCtx, source, processor, muteGain };
+
+      const sampleRate = audioCtx.sampleRate || 16000;
+      const PRE_ROLL_MAX_SAMPLES = Math.round(sampleRate * 0.35);
+      const PAUSE_FLUSH_SAMPLES = Math.round(sampleRate * 0.65);
+      const MAX_SEGMENT_SAMPLES = Math.round(sampleRate * 3.5);
+      const MIN_AUTO_FLUSH_SAMPLES = Math.round(sampleRate * 0.45);
+
+      let preRollChunks: Float32Array[] = [];
+      let preRollSamples = 0;
+      let activeChunks: Float32Array[] = [];
+      let totalSamplesInSegment = 0;
+      let segmentPeak = 0;
+      let sessionPeak = 0;
+      let speechDetectedInSegment = false;
+      let silenceSamples = 0;
+      let noiseFloor = 0.004;
+      let framesObserved = 0;
+      let anyPhraseSent = false;
+
+      const flushSegment = (isFinalStopFlush: boolean) => {
+        const usePreRollFallback = isFinalStopFlush && !anyPhraseSent;
+        const toSend =
+          activeChunks.length > 0 ? activeChunks : usePreRollFallback ? preRollChunks : [];
+        const segPeak = segmentPeak > 0 ? segmentPeak : sessionPeak;
+        const segSamples = activeChunks.length > 0 ? totalSamplesInSegment : preRollSamples;
+
+        activeChunks = [];
+        totalSamplesInSegment = 0;
+        segmentPeak = 0;
+        speechDetectedInSegment = false;
+        silenceSamples = 0;
+
+        if (toSend.length === 0 || segPeak === 0) {
+          if (isFinalStopFlush && !anyPhraseSent) {
+            setErrorCode("no-speech");
+          }
+          return;
+        }
+        if (!isFinalStopFlush && segSamples < MIN_AUTO_FLUSH_SAMPLES) {
+          return;
+        }
+        anyPhraseSent = true;
+        enqueueChunkTranscription(toSend, sampleRate, locale, isFinalStopFlush);
+      };
+
+      processor.onaudioprocess = (ev) => {
+        if (sessionTokenRef.current !== token) return;
+        const channel = ev.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(channel.length);
+        let sumMean = 0;
+        for (let i = 0; i < channel.length; i += 1) {
+          sumMean += channel[i];
+        }
+        const dcOffset = sumMean / (channel.length || 1);
+
+        let sumSq = 0;
+        let framePeak = 0;
+        for (let i = 0; i < channel.length; i += 1) {
+          const sample = channel[i] - dcOffset;
+          copy[i] = sample;
+          sumSq += sample * sample;
+          const abs = Math.abs(sample);
+          if (abs > framePeak) framePeak = abs;
+        }
+        const rms = Math.sqrt(sumSq / (channel.length || 1));
+        framesObserved += 1;
+
+        if (framePeak > sessionPeak) sessionPeak = framePeak;
+        if (framePeak > segmentPeak) segmentPeak = framePeak;
+
+        // Calibrate adaptive noise floor during quiet frames so pauses flush reliably even with room/fan noise
+        if (!speechDetectedInSegment) {
+          if (framesObserved <= 4) {
+            noiseFloor = Math.min(0.025, Math.max(0.002, rms));
+          } else {
+            noiseFloor = Math.min(
+              0.03,
+              noiseFloor * 0.92 + Math.min(rms, noiseFloor * 1.5) * 0.08
+            );
+          }
+        }
+
+        const speechThreshold = Math.max(0.0055, noiseFloor * 2.2);
+        const silenceThreshold = Math.max(0.0038, noiseFloor * 1.5);
+
+        if (rms >= speechThreshold) {
+          if (!speechDetectedInSegment) {
+            speechDetectedInSegment = true;
+            setHeardVoice(true);
+            if (preRollChunks.length > 0) {
+              activeChunks = [...preRollChunks];
+              totalSamplesInSegment = preRollSamples;
+              preRollChunks = [];
+              preRollSamples = 0;
+            }
+          }
+          silenceSamples = 0;
+          activeChunks.push(copy);
+          totalSamplesInSegment += copy.length;
+        } else if (speechDetectedInSegment) {
+          activeChunks.push(copy);
+          totalSamplesInSegment += copy.length;
+          if (rms < silenceThreshold) {
+            silenceSamples += copy.length;
+            if (silenceSamples >= PAUSE_FLUSH_SAMPLES) {
+              flushSegment(false);
+            }
+          } else {
+            silenceSamples += Math.round(copy.length * 0.5);
+            if (silenceSamples >= PAUSE_FLUSH_SAMPLES) {
+              flushSegment(false);
+            }
+          }
+        } else {
+          // Maintain ~350ms pre-roll buffer so opening consonants are never clipped
+          preRollChunks.push(copy);
+          preRollSamples += copy.length;
+          while (preRollSamples > PRE_ROLL_MAX_SAMPLES && preRollChunks.length > 1) {
+            const dropped = preRollChunks.shift();
+            if (dropped) preRollSamples -= dropped.length;
+          }
+        }
+
+        if (speechDetectedInSegment && totalSamplesInSegment >= MAX_SEGMENT_SAMPLES) {
+          flushSegment(false);
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(muteGain);
+      muteGain.connect(audioCtx.destination);
+
+      const cleanupAudio = () => {
+        audioPipelineRef.current = null;
+        try {
+          processor.disconnect();
+          source.disconnect();
+          muteGain.disconnect();
+        } catch {
+          // ignore disconnect issues
+        }
+        stream.getTracks().forEach((t) => t.stop());
+        if (audioCtx.state !== "closed") {
+          void audioCtx.close().catch(() => {});
+        }
+      };
+
+      recorderCleanupRef.current = cleanupAudio;
+      recorderStopFlushRef.current = async () => {
+        cleanupAudio();
+        recorderCleanupRef.current = null;
+        if (sessionPeak === 0) {
+          setErrorCode("audio-capture");
+          return;
+        }
+        flushSegment(true);
+      };
+
+      activeCoordinator = { fieldId: effectiveFieldId, stop: stopSession };
+      setIsListening(true);
+    } catch (err: any) {
+      if (audioCtx.state !== "closed") {
+        void audioCtx.close().catch(() => {});
+      }
+      if (sessionTokenRef.current !== token) return;
+      if (activeCoordinator?.fieldId === effectiveFieldId) {
+        activeCoordinator = null;
+      }
+      setIsListening(false);
+      setHeardVoice(false);
+      const errName = String(err?.name || "").toLowerCase();
+      if (errName.includes("notallowed") || errName.includes("permission")) {
+        setErrorCode("permission-denied");
+      } else if (errName.includes("notfound") || errName.includes("devicenotfound")) {
+        setErrorCode("audio-capture");
+      } else {
+        setErrorCode("failed");
+      }
+    }
+  };
+
+  const startWebSpeechFallback = (locale: SpeechLocale, token: number) => {
+    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecognitionCtor) {
+      setErrorCode("unsupported");
+      return;
+    }
+
+    let recognition: any;
+    try {
+      recognition = new SpeechRecognitionCtor();
+    } catch {
+      setErrorCode("unsupported");
+      return;
+    }
+
+    recognition.lang = locale;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event: any) => {
+      if (sessionTokenRef.current !== token) return;
+      setHeardVoice(true);
+      let finals = "";
+      let interim = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const transcript = res?.[0]?.transcript || "";
+        if (!transcript) continue;
+        if (res.isFinal) {
+          finals = mergeDictatedText(finals, transcript);
+        } else {
+          interim = mergeDictatedText(interim, transcript);
+        }
+      }
+      const combinedSpeech = mergeDictatedText(finals, interim);
+      onChangeRef.current(mergeDictatedText(baseTextRef.current, combinedSpeech));
+    };
+
+    recognition.onerror = (event: any) => {
+      if (sessionTokenRef.current !== token) return;
+      const errCode = String(event?.error || "").toLowerCase();
+      if (errCode === "aborted" && userStoppedRef.current) return;
+      setErrorCode(mapSpeechError(errCode, locale));
+      teardownWebSpeech();
+      if (activeCoordinator?.fieldId === effectiveFieldId) {
+        activeCoordinator = null;
+      }
+      setIsListening(false);
+      setHeardVoice(false);
+    };
+
+    recognition.onend = () => {
+      if (sessionTokenRef.current !== token) return;
+      if (activeCoordinator?.fieldId === effectiveFieldId) {
+        activeCoordinator = null;
+      }
+      recognitionRef.current = null;
+      setIsListening(false);
+      setHeardVoice(false);
+    };
+
+    try {
+      recognitionRef.current = recognition;
+      activeCoordinator = { fieldId: effectiveFieldId, stop: stopSession };
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      if (activeCoordinator?.fieldId === effectiveFieldId) {
+        activeCoordinator = null;
+      }
+      setIsListening(false);
+      setErrorCode("failed");
+    }
+  };
+
+  const startSession = (locale: SpeechLocale) => {
+    if (disabled) return;
+    setErrorCode(null);
+    setHeardVoice(false);
+
+    if (activeCoordinator && activeCoordinator.fieldId !== effectiveFieldId) {
+      activeCoordinator.stop();
+    }
+
+    const token = sessionTokenRef.current + 1;
+    sessionTokenRef.current = token;
+    userStoppedRef.current = false;
+    baseTextRef.current = latestValueRef.current;
+
+    if (canRecordAudioInBrowser()) {
+      // Instantiate AudioContext synchronously inside user click to preserve user-activation state
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      activeCoordinator = { fieldId: effectiveFieldId, stop: stopSession };
+      setIsListening(true);
+      void startLiveWavRecorder(locale, token, audioCtx);
+      return;
+    }
+
+    if (typeof window !== "undefined" && window.isSecureContext === false) {
+      setErrorCode("insecure-context");
+      return;
+    }
+
+    startWebSpeechFallback(locale, token);
+  };
+
+  const handleToggleMic = (e: MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (isListening) {
+      stopSession();
+    } else {
+      startSession(speechLocale);
+    }
+  };
+
+  const handleToggleLocale = (e: MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const nextLocale: SpeechLocale = speechLocale === "ta-IN" ? "en-IN" : "ta-IN";
+    const wasListening = isListening;
+    if (wasListening) {
+      stopSession();
+    }
+    setSpeechLocale(nextLocale);
+    setErrorCode(null);
+    if (wasListening) {
+      window.setTimeout(() => startSession(nextLocale), 140);
+    }
+  };
+
+  const errorText = (() => {
+    switch (errorCode) {
+      case "permission-denied":
+        return tr(
+          "Microphone permission denied. Please allow microphone access in browser settings.",
+          "மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. உலாவி அமைப்புகளில் மைக்ரோஃபோன் அணுகலை அனுமதிக்கவும்."
+        );
+      case "insecure-context":
+        return tr(
+          "External browser blocked microphone access on plain HTTP LAN IP. Open http://localhost:8443/ or use HTTPS.",
+          "HTTPS இல்லாத IP முகவரியில் வெளி உலாவி மைக்ரோஃபோனைத் தடுக்கிறது. http://localhost:8443/ அல்லது HTTPS-ஐப் பயன்படுத்தவும்."
+        );
+      case "unsupported":
+        return tr(
+          "Voice input is not supported in this browser.",
+          "இந்த உலாவியில் குரல் உள்ளீடு ஆதரிக்கப்படவில்லை."
+        );
+      case "no-speech":
+        return tr(
+          "No speech detected. Speak clearly close to the microphone and try again.",
+          "குரல் எதுவும் கண்டறியப்படவில்லை. மைக்ரோஃபோனுக்கு அருகில் தெளிவாகப் பேசி மீண்டும் முயற்சிக்கவும்."
+        );
+      case "network":
+        return tr(
+          "Network connection unavailable for speech recognition.",
+          "குரல் அறிதலுக்கு இணைய இணைப்பு கிடைக்கவில்லை."
+        );
+      case "service-unavailable":
+        return tr(
+          "Speech recognition service is currently unavailable. Please try again.",
+          "குரல் அறிதல் சேவை தற்போது கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்."
+        );
+      case "audio-capture":
+        return tr(
+          "Microphone unavailable or muted. Check your microphone input device.",
+          "மைக்ரோஃபோன் கிடைக்கவில்லை அல்லது ஒலி நிறுத்தப்பட்டுள்ளது. சாதனத்தைச் சரிபார்க்கவும்."
+        );
+      case "tamil-failed":
+        return tr(
+          "Could not recognize Tamil speech clearly. Speak clearly in Tamil (ta-IN) and try again.",
+          "தமிழ் குரலைத் தெளிவாக அடையாளம் காண முடியவில்லை. தமிழில் தெளிவாகப் பேசி மீண்டும் முயற்சிக்கவும்."
+        );
+      case "english-failed":
+        return tr(
+          "Could not recognize English speech clearly. Speak clearly in English (en-IN) and try again.",
+          "ஆங்கிலக் குரலைத் தெளிவாக அடையாளம் காண முடியவில்லை. ஆங்கிலத்தில் தெளிவாகப் பேசி மீண்டும் முயற்சிக்கவும்."
+        );
+      case "failed":
+        return tr(
+          "Speech recognition failed. Please try again.",
+          "குரல் அறிதல் தோல்வியடைந்தது. மீண்டும் முயற்சிக்கவும்."
+        );
+      default:
+        return "";
+    }
+  })();
+
+  return (
+    <div className="voice-field-wrapper">
+      <div className={`voice-input-container ${isListening ? "is-listening" : ""}`}>
+        {as === "textarea" ? (
+          <textarea
+            rows={rows}
+            value={value}
+            disabled={disabled}
+            placeholder={placeholder}
+            className={`voice-has-controls ${className}`.trim()}
+            onChange={(e) => {
+              if (errorCode) setErrorCode(null);
+              onChangeValue(e.target.value);
+            }}
+          />
+        ) : (
+          <input
+            type="text"
+            value={value}
+            disabled={disabled}
+            placeholder={placeholder}
+            className={`voice-has-controls ${className}`.trim()}
+            onChange={(e) => {
+              if (errorCode) setErrorCode(null);
+              onChangeValue(e.target.value);
+            }}
+          />
+        )}
+
+        <div className="voice-controls-inline">
+          <button
+            type="button"
+            className="voice-locale-btn"
+            disabled={disabled}
+            onClick={handleToggleLocale}
+            title={tr(
+              "Switch voice recognition language (Tamil / English)",
+              "குரல் அறிதல் மொழியை மாற்றவும் (தமிழ் / ஆங்கிலம்)"
+            )}
+            aria-label={tr(
+              "Switch voice recognition language",
+              "குரல் அறிதல் மொழியை மாற்றவும்"
+            )}
+          >
+            {speechLocale === "ta-IN" ? "தமிழ்" : "EN"}
+          </button>
+
+          <button
+            type="button"
+            className={`voice-mic-btn ${isListening ? "recording" : ""}`}
+            disabled={disabled}
+            onClick={handleToggleMic}
+            title={
+              isListening
+                ? tr("Stop voice recording", "குரல் பதிவை நிறுத்து")
+                : tr("Speak in Tamil or English", "தமிழ் அல்லது ஆங்கிலத்தில் பேசவும்")
+            }
+            aria-label={
+              isListening
+                ? tr("Stop voice recording", "குரல் பதிவை நிறுத்து")
+                : tr("Start voice input", "குரல் உள்ளீட்டைத் தொடங்கு")
+            }
+          >
+            {isTranscribing && !isListening ? (
+              <Loader2 size={13} className="voice-spin" />
+            ) : isListening ? (
+              <Square size={12} fill="currentColor" />
+            ) : (
+              <Mic size={14} />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {isListening && (
+        <div className="voice-listening-indicator" role="status" aria-live="polite">
+          <span className="voice-pulse-dot" />
+          <span>
+            {heardVoice
+              ? speechLocale === "ta-IN"
+                ? tr(
+                    "Hearing Tamil (ta-IN)... Converting automatically on pause.",
+                    "தமிழ் குரல் கேட்கிறது (ta-IN)... இடைவெளியில் உரையாகும்."
+                  )
+                : tr(
+                    "Hearing English (en-IN)... Converting automatically on pause.",
+                    "ஆங்கிலம் கேட்கிறது (en-IN)... இடைவெளியில் உரையாகும்."
+                  )
+              : speechLocale === "ta-IN"
+              ? tr(
+                  "Listening in Tamil (ta-IN)... Speak clearly.",
+                  "தமிழில் கேட்கிறது (ta-IN)... தெளிவாகப் பேசவும்."
+                )
+              : tr(
+                  "Listening in English (en-IN)... Speak clearly.",
+                  "ஆங்கிலத்தில் கேட்கிறது (en-IN)... தெளிவாகப் பேசவும்."
+                )}
+          </span>
+        </div>
+      )}
+
+      {isTranscribing && (
+        <div className="voice-listening-indicator" role="status" aria-live="polite">
+          <Loader2 size={12} className="voice-spin" />
+          <span>{tr("Converting speech to text...", "குரல் உரையாக மாற்றப்படுகிறது...")}</span>
+        </div>
+      )}
+
+      {errorText && (
+        <small className="voice-error-text" role="alert">
+          {errorText}
+        </small>
+      )}
+    </div>
+  );
+}
