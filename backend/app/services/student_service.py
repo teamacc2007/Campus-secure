@@ -37,7 +37,16 @@ def search_students(
 
 
 def create_student(db: Session, student_in: StudentCreate) -> Student:
-    student = Student(**student_in.model_dump())
+    from app.services.face_enrollment_service import enroll_student_biometrics
+
+    payload = student_in.model_dump()
+    if payload.get("register_number"):
+        payload["register_number"] = payload["register_number"].strip().upper()
+
+    student = Student(**payload)
+    strict_face_check = bool(student.photo_url and student.photo_url.strip().startswith("data:"))
+    enroll_student_biometrics(db, student, photo_input=student.photo_url, strict=strict_face_check)
+
     db.add(student)
     db.commit()
     db.refresh(student)
