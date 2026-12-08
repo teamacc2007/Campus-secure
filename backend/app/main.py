@@ -173,6 +173,12 @@ def seed_default_users_if_empty():
                     )
                 )
                 db.commit()
+
+            try:
+                from app.services.face_enrollment_service import backfill_missing_student_embeddings
+                backfill_missing_student_embeddings(db)
+            except Exception as bf_err:
+                print(f"[Seed] Backfill face embeddings check: {bf_err}")
     except Exception as e:
         print(f"[Seed] Initial users seeding check: {e}")
 

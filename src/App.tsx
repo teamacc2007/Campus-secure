@@ -1315,7 +1315,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                 if (!data.is_recognized && data.snapshot_url) {
                   capturedDataUrl = data.snapshot_url;
                 }
-                if (data.is_recognized && data.matched_person) {
+                if (data.is_recognized && data.matched_person && data.verification_status === "Authorized") {
                   const mp = data.matched_person;
                   const reg = (mp.identifier || "").toUpperCase();
                   const pname = (mp.name || "").toLowerCase();
@@ -1432,18 +1432,52 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
             if (resp.ok) {
               const data = await resp.json();
               if (data.candidate_scores) {
-                scores = {
-                  Sur: Math.round(data.candidate_scores["Sur"] || 0),
-                  Mon: Math.round(data.candidate_scores["Mon"] || 0),
-                  Mith: Math.round(data.candidate_scores["Mith"] || 0),
-                  Thiru: Math.round(data.candidate_scores["Thiru"] || 0),
-                };
-              }
-              if (data.is_recognized && data.matched_person) {
-                const found = studentMatches.find(s => s.name === data.matched_person.name);
-                if (found) {
-                  match = { ...found, similarity: Math.round(data.similarity_score * 100) };
+                scores = {};
+                for (const [key, val] of Object.entries(data.candidate_scores)) {
+                  scores[key] = Math.round(Number(val));
                 }
+              }
+              if (data.is_recognized && data.matched_person && data.verification_status === "Authorized") {
+                const mp = data.matched_person;
+                const reg = (mp.identifier || "").toUpperCase();
+                const pname = (mp.name || "").toLowerCase();
+                let found = studentMatches.find(
+                  s =>
+                    s.registerNumber.toUpperCase() === reg ||
+                    s.name.toLowerCase() === pname ||
+                    pname.startsWith(s.name.toLowerCase()) ||
+                    s.name.toLowerCase().startsWith(pname),
+                );
+                if (!found) {
+                  found = {
+                    initials: mp.initials || (mp.name ? mp.name.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() : "ST"),
+                    name: mp.name,
+                    registerNumber: mp.identifier,
+                    dateOfBirth: "01 Jan 2004",
+                    department: mp.department,
+                    year: mp.year_roman || "II Year",
+                    batch: mp.batch || "2023–2028",
+                    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+                    similarity: Math.round(data.similarity_score * 100),
+                    accommodationType: (mp.residence_type === "PG" ? "PG" : mp.residence_type?.toLowerCase().includes("hostel") ? "Hosteller" : "Day Scholar") as any,
+                    hostelName: mp.hostel_name,
+                    roomNumber: mp.room_number,
+                    photo: mp.photo_url || dataUrl,
+                  };
+                }
+                match = {
+                  ...found,
+                  name: mp.name || found.name,
+                  registerNumber: mp.identifier || found.registerNumber,
+                  department: mp.department || found.department,
+                  year: mp.year_roman || found.year,
+                  batch: mp.batch || found.batch,
+                  similarity: Math.round(data.similarity_score * 100),
+                  photo: mp.photo_url || found.photo || dataUrl,
+                  accommodationType: (mp.residence_type === "PG" ? "PG" : mp.residence_type?.toLowerCase().includes("hostel") ? "Hosteller" : found.accommodationType) as any,
+                  hostelName: mp.hostel_name || found.hostelName,
+                  roomNumber: mp.room_number || found.roomNumber,
+                };
               }
             }
           } catch (err) {
@@ -8773,6 +8807,78 @@ export default function App() {
     return studentMatches;
   });
 
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE_URL}/api/v1/students/?institution_id=1&limit=500`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!active || !Array.isArray(data)) return;
+        const dbMapped: StudentMatch[] = data.map((item: any) => ({
+          initials:
+            item.initials ||
+            (item.name
+              ? item.name
+                  .split(" ")
+                  .map((w: string) => w[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase()
+              : "ST"),
+          name: item.name,
+          registerNumber: item.register_number,
+          dateOfBirth: item.date_of_birth || "01 Jan 2004",
+          department: item.department,
+          year: item.year_roman || "I Year",
+          batch: item.batch,
+          institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+          similarity: 100,
+          accommodationType: (
+            item.residence_type === "PG"
+              ? "PG"
+              : item.residence_type?.toLowerCase().includes("hostel")
+              ? "Hosteller"
+              : "Day Scholar"
+          ) as any,
+          hostelName: item.hostel_name,
+          roomNumber: item.room_number,
+          routeNumber: item.bus_route,
+          boardingPoint: item.bus_boarding_point,
+          vehicleNumber: item.vehicle_number,
+          photo: item.photo_url,
+          phoneNumber: item.phone_number || item.contact_number,
+          contactNumber: item.contact_number,
+        }));
+        dbMapped.forEach(s => {
+          const idx = studentMatches.findIndex(
+            existing => existing.registerNumber.toUpperCase() === s.registerNumber.toUpperCase(),
+          );
+          if (idx === -1) {
+            studentMatches.unshift(s);
+          } else {
+            studentMatches[idx] = { ...studentMatches[idx], ...s, photo: s.photo || studentMatches[idx].photo };
+          }
+        });
+        setStudentsList(prev => {
+          const map = new Map<string, StudentMatch>();
+          prev.forEach(s => map.set(s.registerNumber.toUpperCase(), s));
+          dbMapped.forEach(s => {
+            const key = s.registerNumber.toUpperCase();
+            const existing = map.get(key);
+            map.set(key, existing ? { ...existing, ...s, photo: s.photo || existing.photo } : s);
+          });
+          const merged = Array.from(map.values());
+          try {
+            localStorage.setItem("campus_secure_students", JSON.stringify(merged));
+          } catch (e) {}
+          return merged;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Audit logs state with persistence (normalizing any legacy stored entries)
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(() => {
     try {
@@ -8831,24 +8937,24 @@ export default function App() {
     return DEFAULT_MANAGER_EDIT_PERMISSIONS;
   });
 
-  const handleAddStudent = async (newStudent: StudentMatch, auditLog: AuditLogItem) => {
-    setStudentsList(prev => {
-      const updated = [newStudent, ...prev];
-      try { localStorage.setItem("campus_secure_students", JSON.stringify(updated)); } catch (e) {}
-      return updated;
-    });
-    studentMatches.unshift(newStudent);
-    setAuditLogs(prev => {
-      const updated = [auditLog, ...prev];
-      try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
-      return updated;
-    });
-
+  const handleAddStudent = async (newStudent: StudentMatch, auditLog: AuditLogItem): Promise<StudentMatch> => {
+    let savedStudent: StudentMatch = newStudent;
+    let storedToken = "";
     try {
-      const token = localStorage.getItem("campus_token");
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      await fetch(`${API_BASE_URL}/api/v1/students/`, {
+      const storedSession = await getStoredSession();
+      storedToken = storedSession?.token || localStorage.getItem("campus_token") || "";
+    } catch {
+      try {
+        storedToken = localStorage.getItem("campus_token") || "";
+      } catch {}
+    }
+
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (storedToken) headers["Authorization"] = `Bearer ${storedToken}`;
+
+    let res: Response | null = null;
+    try {
+      res = await fetch(`${API_BASE_URL}/api/v1/students/`, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -8871,8 +8977,46 @@ export default function App() {
         }),
       });
     } catch (e) {
-      console.warn("Could not save student to backend API:", e);
+      console.warn("Could not reach backend API during student creation, retaining local record:", e);
     }
+
+    if (res) {
+      if (!res.ok) {
+        let message = `Could not enroll student (${res.status})`;
+        try {
+          const body = await res.json();
+          if (typeof body?.detail === "string") message = body.detail;
+        } catch {}
+        throw new Error(message);
+      }
+      const created = await res.json();
+      savedStudent = {
+        ...newStudent,
+        registerNumber: created.register_number || newStudent.registerNumber,
+        photo: created.photo_url || newStudent.photo,
+      };
+    }
+
+    setStudentsList(prev => {
+      const updated = [savedStudent, ...prev.filter(s => s.registerNumber.toUpperCase() !== savedStudent.registerNumber.toUpperCase())];
+      try { localStorage.setItem("campus_secure_students", JSON.stringify(updated)); } catch (e) {}
+      return updated;
+    });
+    const existingIdx = studentMatches.findIndex(
+      s => s.registerNumber.toUpperCase() === savedStudent.registerNumber.toUpperCase(),
+    );
+    if (existingIdx !== -1) {
+      studentMatches[existingIdx] = savedStudent;
+    } else {
+      studentMatches.unshift(savedStudent);
+    }
+    setAuditLogs(prev => {
+      const updated = [auditLog, ...prev];
+      try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
+      return updated;
+    });
+
+    return savedStudent;
   };
 
   const handleUpdateStudent = async (updatedStudent: StudentMatch, auditLog: AuditLogItem) => {
@@ -8913,16 +9057,16 @@ export default function App() {
     }
   };
 
-  const handleBulkImportStudents = (newStudents: StudentMatch[], auditLog: AuditLogItem) => {
+  const handleBulkImportStudents = async (newStudents: StudentMatch[], auditLog: AuditLogItem) => {
     setStudentsList(prev => {
-      const regSet = new Set(newStudents.map(s => s.registerNumber));
-      const filtered = prev.filter(s => !regSet.has(s.registerNumber));
+      const regSet = new Set(newStudents.map(s => s.registerNumber.toUpperCase()));
+      const filtered = prev.filter(s => !regSet.has(s.registerNumber.toUpperCase()));
       const updated = [...newStudents, ...filtered];
       try { localStorage.setItem("campus_secure_students", JSON.stringify(updated)); } catch (e) {}
       return updated;
     });
     newStudents.forEach(s => {
-      const idx = studentMatches.findIndex(existing => existing.registerNumber === s.registerNumber);
+      const idx = studentMatches.findIndex(existing => existing.registerNumber.toUpperCase() === s.registerNumber.toUpperCase());
       if (idx !== -1) studentMatches[idx] = s;
       else studentMatches.unshift(s);
     });
@@ -8931,6 +9075,37 @@ export default function App() {
       try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
       return updated;
     });
+
+    try {
+      const storedSession = await getStoredSession();
+      const token = storedSession?.token || localStorage.getItem("campus_token") || "";
+      if (!token) return;
+      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+      for (const st of newStudents) {
+        await fetch(`${API_BASE_URL}/api/v1/students/`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            register_number: st.registerNumber,
+            name: st.name,
+            initials: st.initials,
+            department: st.department || "General",
+            year_roman: st.year || "I Year",
+            batch: st.batch || "2023–2027",
+            residence_type: st.accommodationType === "Hosteller" ? "Hostel" : (st.accommodationType || "Day Scholar"),
+            hostel_name: st.hostelName,
+            room_number: st.roomNumber,
+            bus_route: st.routeNumber,
+            bus_boarding_point: st.boardingPoint,
+            vehicle_number: st.vehicleNumber,
+            photo_url: st.photo,
+            institution_id: 1,
+            phone_number: st.phoneNumber || st.contactNumber,
+            contact_number: st.contactNumber || st.phoneNumber,
+          }),
+        }).catch(() => {});
+      }
+    } catch {}
   };
 
   const handleSaveFieldVisibility = (next: LogFieldVisibility, comment?: string) => {

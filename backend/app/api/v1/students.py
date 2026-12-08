@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.student import (
@@ -103,5 +103,30 @@ def create_student_endpoint(
     existing = get_student_by_register_number(db, student_in.register_number)
     if existing:
         raise HTTPException(status_code=400, detail="Student register number already exists.")
-    return create_student(db, student_in)
+    try:
+        return create_student(db, student_in)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+
+@router.post("/{register_number}/enroll-face", response_model=StudentOut)
+def enroll_student_face_endpoint(
+    register_number: str,
+    photo_url: str = Body(..., embed=True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.face_enrollment_service import enroll_student_biometrics
+
+    student = get_student_by_register_number(db, register_number)
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found.")
+    try:
+        enroll_student_biometrics(db, student, photo_input=photo_url, strict=True)
+        db.commit()
+        db.refresh(student)
+        return student
+    except ValueError as ve:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
 

@@ -262,7 +262,7 @@ export function ManualAddStudent({
   editorRole = "Institute Manager",
 }: {
   go: (screen: Screen) => void;
-  onAddStudent: (student: StudentMatch, auditLog: AuditLogItem) => void;
+  onAddStudent: (student: StudentMatch, auditLog: AuditLogItem) => Promise<StudentMatch | void> | void;
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
 }) {
@@ -293,6 +293,7 @@ export function ManualAddStudent({
   // Training & feedback
   const [training, setTraining] = useState(false);
   const [trainingStep, setTrainingStep] = useState(0);
+  const [enrollmentError, setEnrollmentError] = useState<string | null>(null);
   const [createdStudent, setCreatedStudent] = useState<StudentMatch | null>(null);
 
   const classCode = computeClassCode(department, year, section, registerNumber);
@@ -351,6 +352,7 @@ export function ManualAddStudent({
       ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
       setPhotoUrl(dataUrl);
+      setEnrollmentError(null);
       stopCamera();
     }
   };
@@ -361,14 +363,16 @@ export function ManualAddStudent({
     const reader = new FileReader();
     reader.onload = evt => {
       setPhotoUrl(evt.target?.result as string);
+      setEnrollmentError(null);
     };
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setEnrollmentError(null);
     if (!name.trim() || !registerNumber.trim()) {
-      alert("Please enter Name and Register Number.");
+      setEnrollmentError("Please enter Name and Register Number.");
       return;
     }
 
@@ -376,11 +380,9 @@ export function ManualAddStudent({
     setTraining(true);
     setTrainingStep(1);
 
-    // Simulate training progress
-    setTimeout(() => setTrainingStep(2), 600);
-    setTimeout(() => setTrainingStep(3), 1200);
+    const stepTimer1 = window.setTimeout(() => setTrainingStep(2), 350);
 
-    setTimeout(() => {
+    try {
       const initials = name
         .split(" ")
         .map(part => part[0])
@@ -452,10 +454,17 @@ export function ManualAddStudent({
         ],
       };
 
-      onAddStudent(newStudent, auditLog);
+      const persisted = await onAddStudent(newStudent, auditLog);
+      window.clearTimeout(stepTimer1);
+      setTrainingStep(3);
       setTraining(false);
-      setCreatedStudent(newStudent);
-    }, 1800);
+      setCreatedStudent((persisted as StudentMatch) || newStudent);
+    } catch (err: any) {
+      window.clearTimeout(stepTimer1);
+      setTraining(false);
+      setTrainingStep(0);
+      setEnrollmentError(err?.message || "Failed to enroll student biometrics. Please check the photo and try again.");
+    }
   };
 
   if (createdStudent) {
@@ -830,6 +839,13 @@ export function ManualAddStudent({
                 style={{ width: trainingStep === 1 ? "35%" : trainingStep === 2 ? "75%" : "100%" }}
               />
             </div>
+          </div>
+        )}
+
+        {enrollmentError && (
+          <div className="report-error-banner" style={{ marginTop: "10px" }}>
+            <AlertTriangle size={15} />
+            <span>{enrollmentError}</span>
           </div>
         )}
 
