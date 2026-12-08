@@ -5,6 +5,12 @@ import { getInitialLocalSession, getStoredSession, saveSession, clearSession, ty
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
 import {
+  backendTimestampToLocal,
+  getLocalIsoDate,
+  nowLocalAuditTimestamps,
+  parseBackendUtcDate,
+} from "./timeUtils";
+import {
   LanguageProvider,
   useLanguage,
   translateDesignation,
@@ -16,6 +22,7 @@ import {
 } from "./i18n";
 import { VoiceCommentField } from "./voiceToText";
 import {
+  ActionReportModal,
   ReportAlertCard,
   ReportDetailModal,
   fetchReports,
@@ -40,6 +47,7 @@ import {
   Eye,
   FileClock,
   FileSpreadsheet,
+  FileText,
   Filter,
   HeartHandshake,
   History,
@@ -920,7 +928,12 @@ function LevelOneHome({ role, go }: { role: "security" | "warden" | "staff"; go:
 function formatScanDateTime(dateStr?: string): string {
   if (!dateStr) return "Just now";
   try {
-    const d = new Date(dateStr.includes("T") ? dateStr : dateStr.replace(" ", "T"));
+    const normalized = dateStr.includes("T") ? dateStr : dateStr.replace(" ", "T");
+    const d = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized)
+      ? new Date(normalized)
+      : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+$/.test(normalized)
+      ? (parseBackendUtcDate(normalized) || new Date(normalized))
+      : new Date(normalized);
     if (isNaN(d.getTime())) return dateStr;
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -1157,8 +1170,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
           const data = await resp.json();
           if (active && Array.isArray(data) && data.length > 0) {
             const mapped: LogRecord[] = data.map((item: any) => {
-              const dt = item.timestamp ? item.timestamp.slice(0, 19) : new Date().toISOString().slice(0, 19);
-              const timePart = dt.length >= 16 ? dt.slice(11, 16) : "10:00";
+              const { dateTime: dt, time: timePart } = backendTimestampToLocal(item.timestamp);
               return {
                 initials: "UP",
                 name: "Unrecognized person",
@@ -1608,7 +1620,29 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
   </>;
 }
 
-function IdentityResult({ go, identityCase, verificationMethod, student, role, capturedPhoto, fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY }: { go: (screen: Screen) => void; identityCase: IdentityCase; verificationMethod: VerificationMethod; student: StudentMatch; role: "security" | "warden" | "staff" | "supervisor" | "cso"; capturedPhoto?: string | null; fieldVisibility?: LogFieldVisibility }) {
+function buildActionReportAuditLog(report: SecurityReport, role: "cso" | "supervisor"): AuditLogItem {
+  const { timestamp, dateTime } = nowLocalAuditTimestamps();
+  const actionText = report.cso_comments || report.supervisor_comments || "Action recorded";
+  const editorName = role === "cso" ? (report.cso_name || roleMeta.cso.name) : (report.supervisor_name || roleMeta.supervisor.name);
+  return {
+    id: `AUD-ACT-${Date.now()}`,
+    timestamp,
+    dateTime,
+    editedBy: editorName,
+    editorRole: role === "cso" ? "CSO" : "Campus Supervisor",
+    action: "Action Report Submitted",
+    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    block: report.location_block || "Institution B Campus",
+    actionDetails: `${report.report_id} · ${report.person_name}${report.register_number ? ` (${report.register_number})` : ""}`,
+    comments: actionText,
+    changes: [
+      { field: "Status", oldVal: "Pending", newVal: report.status },
+      { field: "Action Taken", oldVal: "—", newVal: actionText },
+    ],
+  };
+}
+
+function IdentityResult({ go, identityCase, verificationMethod, student, role, capturedPhoto, fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY, onAddAuditLog }: { go: (screen: Screen) => void; identityCase: IdentityCase; verificationMethod: VerificationMethod; student: StudentMatch; role: "security" | "warden" | "staff" | "supervisor" | "cso"; capturedPhoto?: string | null; fieldVisibility?: LogFieldVisibility; onAddAuditLog?: (log: AuditLogItem) => void }) {
   const { tr } = useLanguage();
   const staff = identityCase === "staff";
   const registerVerified = verificationMethod === "register";
@@ -1618,6 +1652,8 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const [restrictResult, setRestrictResult] = useState<SecurityReport | null>(null);
   const [restrictError, setRestrictError] = useState("");
   const [restrictSubmissionId] = useState(generateClientSubmissionId);
+  const [actionReportOpen, setActionReportOpen] = useState(false);
+  const [savedActionReport, setSavedActionReport] = useState<SecurityReport | null>(null);
 
   useEffect(() => {
     if (student?.registerNumber) {
@@ -1833,6 +1869,46 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
             </div>
           )}
         </>
+      ) : (role === "cso" || role === "supervisor") ? (
+        <>
+          <div className="security-decision-actions">
+            <Button onClick={() => go("success")} icon={<Check size={17} />}>{tr(`Confirm entry into ${location}`, `${location} நுழைவை உறுதி செய்`)}</Button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setActionReportOpen(true)}
+            >
+              <FileText size={17} />
+              {tr("Action Report", "நடவடிக்கை அறிக்கை")}
+            </button>
+          </div>
+          {savedActionReport && (
+            <div className="report-success-banner" style={{ marginTop: 10 }}>
+              <Check size={18} />
+              <div>
+                <strong>{tr("Action Taken Stored", "நடவடிக்கை சேமிக்கப்பட்டது")}</strong>
+                <p>
+                  {savedActionReport.report_id} · {savedActionReport.cso_comments || savedActionReport.supervisor_comments}
+                </p>
+              </div>
+            </div>
+          )}
+          <ActionReportModal
+            isOpen={actionReportOpen}
+            onClose={() => setActionReportOpen(false)}
+            role={role}
+            initialClassification="AUTHORISED"
+            initialPersonName={personName}
+            initialRegisterNumber={staff ? staffMember.employeeId : activeStudent.registerNumber}
+            initialMobileNumber={staff ? "" : (activeStudent.phoneNumber || activeStudent.contactNumber || "")}
+            defaultLocation={location}
+            capturedPhoto={capturedPhoto}
+            onSubmitted={(created) => {
+              setSavedActionReport(created);
+              onAddAuditLog?.(buildActionReportAuditLog(created, role));
+            }}
+          />
+        </>
       ) : (
         <Button onClick={() => go("success")} icon={<Check size={17} />}>{tr(`Confirm entry into ${location}`, `${location} நுழைவை உறுதி செய்`)}</Button>
       )}
@@ -1847,6 +1923,7 @@ function UnrecognizedResult({
   capturedPhoto,
   biometricScores,
   onRecordEvent,
+  onAddAuditLog,
 }: {
   go: (screen: Screen) => void;
   verifyRegister: (registerNumber: string) => boolean | Promise<boolean>;
@@ -1854,6 +1931,7 @@ function UnrecognizedResult({
   capturedPhoto: string | null;
   biometricScores: Record<string, number> | null;
   onRecordEvent?: (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string) => void;
+  onAddAuditLog?: (log: AuditLogItem) => void;
 }) {
   const { tr } = useLanguage();
   const [registerNumber, setRegisterNumber] = useState("");
@@ -1867,6 +1945,8 @@ function UnrecognizedResult({
   const [restrictResult, setRestrictResult] = useState<SecurityReport | null>(null);
   const [restrictError, setRestrictError] = useState("");
   const [restrictSubmissionId] = useState(generateClientSubmissionId);
+  const [actionReportOpen, setActionReportOpen] = useState(false);
+  const [savedActionReport, setSavedActionReport] = useState<SecurityReport | null>(null);
 
   // Filter: ONLY show candidates with genuine similarity >= 60%
   const candidateList = studentMatches
@@ -2090,6 +2170,50 @@ function UnrecognizedResult({
                 </div>
               </div>
             )}
+          </>
+        ) : (role === "cso" || role === "supervisor") ? (
+          <>
+            <div className="security-decision-actions">
+              <Button
+                variant="danger"
+                onClick={handleMarkUnauthorized}
+                disabled={isRecording}
+                icon={<ShieldAlert size={17} />}
+              >
+                {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Mark as unauthorized", "அனுமதியற்றவர் எனக் குறி")}
+              </Button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setActionReportOpen(true)}
+              >
+                <FileText size={17} />
+                {tr("Action Report", "நடவடிக்கை அறிக்கை")}
+              </button>
+            </div>
+            {savedActionReport && (
+              <div className="report-success-banner" style={{ textAlign: "left", marginTop: 10 }}>
+                <Check size={18} />
+                <div>
+                  <strong>{tr("Action Taken Stored", "நடவடிக்கை சேமிக்கப்பட்டது")}</strong>
+                  <p>
+                    {savedActionReport.report_id} · {savedActionReport.cso_comments || savedActionReport.supervisor_comments}
+                  </p>
+                </div>
+              </div>
+            )}
+            <ActionReportModal
+              isOpen={actionReportOpen}
+              onClose={() => setActionReportOpen(false)}
+              role={role}
+              initialClassification="UNAUTHORISED"
+              defaultLocation={role === "supervisor" ? "Institution B Campus" : "Main Gate"}
+              capturedPhoto={capturedPhoto}
+              onSubmitted={(created) => {
+                setSavedActionReport(created);
+                onAddAuditLog?.(buildActionReportAuditLog(created, role));
+              }}
+            />
           </>
         ) : (
           <Button
@@ -3774,14 +3898,6 @@ function formatDuration(minutes: number) {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
-function formatElapsedSeconds(elapsedMs: number) {
-  const totalSec = Math.max(0, Math.floor(elapsedMs / 1000));
-  const hrs = Math.floor(totalSec / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-  return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
-}
-
 function formatLoginClockTime(timestamp: number) {
   return new Date(timestamp).toLocaleTimeString([], {
     hour: "2-digit",
@@ -4125,7 +4241,15 @@ function UnauthorisedEntriesTable({
   );
 }
 
-function SupervisorHome({ go, reviews, logs }: { go: (screen: Screen) => void; reviews?: Record<string, ReviewRecord>; logs?: LogRecord[] }) {
+function SupervisorHome({
+  go,
+  reviews,
+  logs,
+}: {
+  go: (screen: Screen) => void;
+  reviews?: Record<string, ReviewRecord>;
+  logs?: LogRecord[];
+}) {
   const { tr } = useLanguage();
   const currentLogs = logs ?? logRows;
   const localCount = currentLogs.filter(row => {
@@ -4195,11 +4319,11 @@ function Assignments({
     const nextShift = `${startTime}–${endTime}`;
     setGuards(current => current.map((guard, guardIndex) => guardIndex === index ? [guard[0], selectedOfficer, nextShift] : guard));
     if (onAddAuditLog) {
-      const now = new Date();
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
       onAddAuditLog({
         id: `AUD-ASG-${Date.now()}`,
-        timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-        dateTime: now.toISOString(),
+        timestamp,
+        dateTime,
         editedBy: editorName,
         editorRole,
         action: "Security Assignment Updated",
@@ -4243,6 +4367,38 @@ function Assignments({
   </>;
 }
 
+type SecurityDirectoryItem = {
+  id?: number;
+  guardCode: string;
+  name: string;
+  phone: string;
+  currentGate: string;
+  shiftName: string;
+  shiftStart: string;
+  shiftEnd: string;
+  status: string;
+};
+
+type SupervisorDirectoryItem = {
+  id?: number;
+  supervisorCode: string;
+  name: string;
+  department: string;
+  assignedZone: string;
+  phone: string;
+};
+
+const defaultSecurityDirectory: SecurityDirectoryItem[] = [
+  { id: 1, guardCode: "SG-101", name: "G. Selvam", phone: "9876543210", currentGate: "Gate 1 Main Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty" },
+  { id: 2, guardCode: "SG-102", name: "P. Murugan", phone: "9876543221", currentGate: "Gate 2 Hospital Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty" },
+  { id: 3, guardCode: "SG-103", name: "K. Suresh", phone: "9876543222", currentGate: "Hostel Gate North", shiftName: "Evening Shift", shiftStart: "04:00 PM", shiftEnd: "12:00 AM", status: "On Duty" },
+  { id: 4, guardCode: "SG-104", name: "V. Anbarasu", phone: "9876543223", currentGate: "Library & Admin Gate", shiftName: "General Shift", shiftStart: "09:00 AM", shiftEnd: "05:00 PM", status: "On Duty" },
+];
+
+const defaultSupervisorDirectory: SupervisorDirectoryItem[] = [
+  { id: 1, supervisorCode: "SUP-01", name: "M. Rajesh", department: "Campus Security & Safety", assignedZone: "Zone A - North Campus & Main Gates", phone: "9876543213" },
+];
+
 function CreateGuard({
   go,
   onAddAuditLog,
@@ -4259,16 +4415,133 @@ function CreateGuard({
   backScreen?: Screen;
 }) {
   const { isTamil, tr } = useLanguage();
-  const isSupervisor = accountType === "supervisor";
+  const [selectedType, setSelectedType] = useState<"security" | "supervisor">(accountType);
+  const isSupervisor = selectedType === "supervisor";
+  const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(false);
-  const [guardName, setGuardName] = useState(isSupervisor ? "Sanjay Kumar" : "Vikram Das");
-  const [guardId, setGuardId] = useState(isSupervisor ? "SUP-B-1086" : "GRD-B-1086");
-  const [assignedPost, setAssignedPost] = useState(isSupervisor ? "Main Gate & Perimeter" : "Block A · Relief duty");
+  const [securities, setSecurities] = useState<SecurityDirectoryItem[]>(defaultSecurityDirectory);
+  const [supervisors, setSupervisors] = useState<SupervisorDirectoryItem[]>(defaultSupervisorDirectory);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [secDraft, setSecDraft] = useState<SecurityDirectoryItem>(defaultSecurityDirectory[0]);
+  const [supDraft, setSupDraft] = useState<SupervisorDirectoryItem>(defaultSupervisorDirectory[0]);
+  const [editComment, setEditComment] = useState("");
+  const [editError, setEditError] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [submittingCreate, setSubmittingCreate] = useState(false);
+
+  const [guardName, setGuardName] = useState(accountType === "supervisor" ? "Sanjay Kumar" : "Vikram Das");
+  const [guardId, setGuardId] = useState(accountType === "supervisor" ? "SUP-02" : "SG-105");
+  const [mobileNumber, setMobileNumber] = useState("9876543210");
+  const [employmentType, setEmploymentType] = useState("Full-time");
+  const [assignedPost, setAssignedPost] = useState(
+    accountType === "supervisor" ? "Main Gate & Perimeter" : "Block A · Relief duty",
+  );
   const [shiftStart, setShiftStart] = useState("08:00");
   const [shiftEnd, setShiftEnd] = useState("16:00");
   const [supervisorNotes, setSupervisorNotes] = useState(
-    isSupervisor ? "Campus supervisor onboarding and block coverage." : "Relief coverage for Block A.",
+    accountType === "supervisor"
+      ? "Campus supervisor onboarding and block coverage."
+      : "Relief coverage for Block A.",
   );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const session = await getStoredSession();
+      const headers: Record<string, string> = session?.token
+        ? { Authorization: `Bearer ${session.token}` }
+        : {};
+      try {
+        const [guardRes, supRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/v1/guards/`, { headers }),
+          fetch(`${API_BASE_URL}/api/v1/guards/supervisors`, { headers }),
+        ]);
+        if (!active) return;
+        if (guardRes.ok) {
+          const guardRows = await guardRes.json();
+          if (Array.isArray(guardRows) && guardRows.length > 0) {
+            setSecurities(
+              guardRows.map((g: any) => ({
+                id: g.id,
+                guardCode: g.guard_code,
+                name: g.name,
+                phone: g.phone || "",
+                currentGate: g.current_gate || "Gate 1 Main Entrance",
+                shiftName: g.shift_name || "General Shift",
+                shiftStart: g.shift_start || "08:00 AM",
+                shiftEnd: g.shift_end || "04:00 PM",
+                status: g.status || "On Duty",
+              })),
+            );
+          }
+        }
+        if (supRes.ok) {
+          const supRows = await supRes.json();
+          if (Array.isArray(supRows) && supRows.length > 0) {
+            setSupervisors(
+              supRows.map((s: any) => ({
+                id: s.id,
+                supervisorCode: s.supervisor_code,
+                name: s.name,
+                department: s.department || "Campus Security & Safety",
+                assignedZone: s.assigned_zone || "Main Campus Zone",
+                phone: s.phone || "",
+              })),
+            );
+          }
+        }
+      } catch {
+        // retain default local lists when offline
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const nextSecurityCode = () => `SG-${String(101 + securities.length)}`;
+  const nextSupervisorCode = () => `SUP-${String(supervisors.length + 1).padStart(2, "0")}`;
+
+  const prepareCreateDefaults = (targetType: "security" | "supervisor") => {
+    setSelectedType(targetType);
+    setCreateError("");
+    if (targetType === "supervisor") {
+      setGuardName("Sanjay Kumar");
+      setGuardId(nextSupervisorCode());
+      setEmploymentType("Full-time");
+      setAssignedPost("Main Gate & Perimeter");
+      setMobileNumber("9876543214");
+      setSupervisorNotes("Campus supervisor onboarding and block coverage.");
+    } else {
+      setGuardName("Vikram Das");
+      setGuardId(nextSecurityCode());
+      setEmploymentType("Full-time");
+      setAssignedPost("Block A · Relief duty");
+      setMobileNumber("9876543224");
+      setSupervisorNotes("Relief coverage for Block A.");
+    }
+  };
+
+  const openCreateForm = (targetType: "security" | "supervisor") => {
+    setEditingKey(null);
+    setEditError("");
+    setCreated(false);
+    prepareCreateDefaults(targetType);
+    setCreating(true);
+    window.scrollTo(0, 0);
+  };
+
+  const handleSelectTab = (nextType: "security" | "supervisor") => {
+    setSelectedType(nextType);
+    setEditingKey(null);
+    setEditError("");
+  };
+
+  const handleSelectTypeInForm = (nextType: "security" | "supervisor") => {
+    if (nextType === selectedType) return;
+    prepareCreateDefaults(nextType);
+  };
 
   const postOptions = isSupervisor
     ? [
@@ -4286,14 +4559,350 @@ function CreateGuard({
         "Hostel Gate · Relief duty",
       ];
 
-  const handleCreateGuard = (event: FormEvent) => {
-    event.preventDefault();
+  const startEditSecurity = (item: SecurityDirectoryItem) => {
+    const key = `sec:${item.guardCode}`;
+    if (editingKey === key) {
+      setEditingKey(null);
+      setEditError("");
+      return;
+    }
+    setEditingKey(key);
+    setSecDraft({ ...item });
+    setEditComment("");
+    setEditError("");
+  };
+
+  const startEditSupervisor = (item: SupervisorDirectoryItem) => {
+    const key = `sup:${item.supervisorCode}`;
+    if (editingKey === key) {
+      setEditingKey(null);
+      setEditError("");
+      return;
+    }
+    setEditingKey(key);
+    setSupDraft({ ...item });
+    setEditComment("");
+    setEditError("");
+  };
+
+  const saveSecurityEdit = async (original: SecurityDirectoryItem) => {
+    if (!secDraft.name.trim() || !secDraft.guardCode.trim() || !secDraft.phone.trim()) {
+      setEditError(tr("Name, ID and phone number are required.", "பெயர், எண் மற்றும் கைபேசி எண் அவசியம்."));
+      return;
+    }
+    setSavingEdit(true);
+    setEditError("");
+    let updated: SecurityDirectoryItem = {
+      ...secDraft,
+      name: secDraft.name.trim(),
+      guardCode: secDraft.guardCode.trim(),
+      phone: secDraft.phone.trim(),
+      currentGate: secDraft.currentGate.trim() || "Gate 1 Main Entrance",
+      shiftName: secDraft.shiftName.trim() || "General Shift",
+      shiftStart: secDraft.shiftStart.trim() || "08:00 AM",
+      shiftEnd: secDraft.shiftEnd.trim() || "04:00 PM",
+    };
+
+    try {
+      if (original.id) {
+        const session = await getStoredSession();
+        if (session?.token) {
+          const res = await fetch(`${API_BASE_URL}/api/v1/guards/${original.id}`, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${session.token}`,
+            },
+            body: JSON.stringify({
+              guard_code: updated.guardCode,
+              name: updated.name,
+              phone: updated.phone,
+              current_gate: updated.currentGate,
+              shift_name: updated.shiftName,
+              shift_start: updated.shiftStart,
+              shift_end: updated.shiftEnd,
+              status: updated.status,
+            }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            setEditError(errData?.detail || tr("Failed to update security details.", "பாதுகாப்பு விவரங்களைப் புதுப்பிக்க முடியவில்லை."));
+            setSavingEdit(false);
+            return;
+          }
+          const saved = await res.json();
+          updated = {
+            id: saved.id,
+            guardCode: saved.guard_code,
+            name: saved.name,
+            phone: saved.phone,
+            currentGate: saved.current_gate,
+            shiftName: saved.shift_name,
+            shiftStart: saved.shift_start,
+            shiftEnd: saved.shift_end,
+            status: saved.status,
+          };
+        }
+      }
+    } catch {
+      // keep optimistic local update if backend unreachable
+    }
+
+    setSecurities(prev =>
+      prev.map(item =>
+        (original.id ? item.id === original.id : item.guardCode === original.guardCode) ? updated : item,
+      ),
+    );
+
     if (onAddAuditLog) {
-      const now = new Date();
+      const changes: { field: string; oldVal: string; newVal: string }[] = [];
+      if (original.name !== updated.name) changes.push({ field: "Full Name", oldVal: original.name, newVal: updated.name });
+      if (original.guardCode !== updated.guardCode) changes.push({ field: "Security ID", oldVal: original.guardCode, newVal: updated.guardCode });
+      if (original.phone !== updated.phone) changes.push({ field: "Phone", oldVal: original.phone, newVal: updated.phone });
+      if (original.currentGate !== updated.currentGate) changes.push({ field: "Assigned Post", oldVal: original.currentGate, newVal: updated.currentGate });
+      if (original.shiftName !== updated.shiftName) changes.push({ field: "Shift", oldVal: original.shiftName, newVal: updated.shiftName });
+      if (original.status !== updated.status) changes.push({ field: "Status", oldVal: original.status, newVal: updated.status });
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
+      onAddAuditLog({
+        id: `AUD-GRD-EDIT-${Date.now()}`,
+        timestamp,
+        dateTime,
+        editedBy: editorName,
+        editorRole,
+        action: "Security Assignment Updated",
+        institution: "Institution B",
+        block: updated.currentGate,
+        actionDetails: `Updated security details for ${updated.name} (${updated.guardCode})`,
+        comments: editComment.trim() || "Security officer details updated via CSO portal.",
+        changes: changes.length > 0 ? changes : [{ field: "Security Record", oldVal: original.name, newVal: updated.name }],
+      });
+    }
+
+    setSavingEdit(false);
+    setEditingKey(null);
+    setEditComment("");
+  };
+
+  const saveSupervisorEdit = async (original: SupervisorDirectoryItem) => {
+    if (!supDraft.name.trim() || !supDraft.supervisorCode.trim()) {
+      setEditError(tr("Name and supervisor ID are required.", "பெயர் மற்றும் மேற்பார்வையாளர் எண் அவசியம்."));
+      return;
+    }
+    setSavingEdit(true);
+    setEditError("");
+    let updated: SupervisorDirectoryItem = {
+      ...supDraft,
+      name: supDraft.name.trim(),
+      supervisorCode: supDraft.supervisorCode.trim(),
+      department: supDraft.department.trim() || "Campus Security & Safety",
+      assignedZone: supDraft.assignedZone.trim() || "Main Campus Zone",
+      phone: supDraft.phone.trim(),
+    };
+
+    try {
+      if (original.id) {
+        const session = await getStoredSession();
+        if (session?.token) {
+          const res = await fetch(`${API_BASE_URL}/api/v1/guards/supervisors/${original.id}`, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${session.token}`,
+            },
+            body: JSON.stringify({
+              supervisor_code: updated.supervisorCode,
+              name: updated.name,
+              department: updated.department,
+              assigned_zone: updated.assignedZone,
+              phone: updated.phone,
+            }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            setEditError(errData?.detail || tr("Failed to update supervisor details.", "மேற்பார்வையாளர் விவரங்களைப் புதுப்பிக்க முடியவில்லை."));
+            setSavingEdit(false);
+            return;
+          }
+          const saved = await res.json();
+          updated = {
+            id: saved.id,
+            supervisorCode: saved.supervisor_code,
+            name: saved.name,
+            department: saved.department,
+            assignedZone: saved.assigned_zone,
+            phone: saved.phone || "",
+          };
+        }
+      }
+    } catch {
+      // keep optimistic local update if backend unreachable
+    }
+
+    setSupervisors(prev =>
+      prev.map(item =>
+        (original.id ? item.id === original.id : item.supervisorCode === original.supervisorCode) ? updated : item,
+      ),
+    );
+
+    if (onAddAuditLog) {
+      const changes: { field: string; oldVal: string; newVal: string }[] = [];
+      if (original.name !== updated.name) changes.push({ field: "Full Name", oldVal: original.name, newVal: updated.name });
+      if (original.supervisorCode !== updated.supervisorCode) changes.push({ field: "Supervisor ID", oldVal: original.supervisorCode, newVal: updated.supervisorCode });
+      if (original.phone !== updated.phone) changes.push({ field: "Phone", oldVal: original.phone, newVal: updated.phone });
+      if (original.department !== updated.department) changes.push({ field: "Department", oldVal: original.department, newVal: updated.department });
+      if (original.assignedZone !== updated.assignedZone) changes.push({ field: "Assigned Zone", oldVal: original.assignedZone, newVal: updated.assignedZone });
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
+      onAddAuditLog({
+        id: `AUD-SUP-EDIT-${Date.now()}`,
+        timestamp,
+        dateTime,
+        editedBy: editorName,
+        editorRole,
+        action: "User Details Updated",
+        institution: "Institution B",
+        block: updated.assignedZone,
+        actionDetails: `Updated supervisor details for ${updated.name} (${updated.supervisorCode})`,
+        comments: editComment.trim() || "Campus supervisor details updated via CSO portal.",
+        changes: changes.length > 0 ? changes : [{ field: "Supervisor Record", oldVal: original.name, newVal: updated.name }],
+      });
+    }
+
+    setSavingEdit(false);
+    setEditingKey(null);
+    setEditComment("");
+  };
+
+  const handleCreateGuard = async (event: FormEvent) => {
+    event.preventDefault();
+    setCreateError("");
+    setSubmittingCreate(true);
+
+    try {
+      const session = await getStoredSession();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
+      };
+
+      if (isSupervisor) {
+        let createdSup: SupervisorDirectoryItem = {
+          supervisorCode: guardId.trim(),
+          name: guardName.trim(),
+          department: "Campus Security & Safety",
+          assignedZone: assignedPost,
+          phone: mobileNumber.trim(),
+        };
+        if (session?.token) {
+          const res = await fetch(`${API_BASE_URL}/api/v1/guards/supervisors`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              supervisor_code: createdSup.supervisorCode,
+              name: createdSup.name,
+              department: createdSup.department,
+              assigned_zone: createdSup.assignedZone,
+              phone: createdSup.phone,
+            }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            setCreateError(errData?.detail || tr("Could not create supervisor account.", "மேற்பார்வையாளர் கணக்கை உருவாக்க முடியவில்லை."));
+            setSubmittingCreate(false);
+            return;
+          }
+          const saved = await res.json();
+          createdSup = {
+            id: saved.id,
+            supervisorCode: saved.supervisor_code,
+            name: saved.name,
+            department: saved.department,
+            assignedZone: saved.assigned_zone,
+            phone: saved.phone || "",
+          };
+        }
+        setSupervisors(prev => [...prev, createdSup]);
+      } else {
+        let createdSec: SecurityDirectoryItem = {
+          guardCode: guardId.trim(),
+          name: guardName.trim(),
+          phone: mobileNumber.trim(),
+          currentGate: assignedPost,
+          shiftName: employmentType,
+          shiftStart,
+          shiftEnd,
+          status: "On Duty",
+        };
+        if (session?.token) {
+          const res = await fetch(`${API_BASE_URL}/api/v1/guards/`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              guard_code: createdSec.guardCode,
+              name: createdSec.name,
+              phone: createdSec.phone,
+              current_gate: createdSec.currentGate,
+              shift_name: createdSec.shiftName,
+              shift_start: createdSec.shiftStart,
+              shift_end: createdSec.shiftEnd,
+              status: createdSec.status,
+            }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            setCreateError(errData?.detail || tr("Could not create security account.", "பாதுகாப்பு கணக்கை உருவாக்க முடியவில்லை."));
+            setSubmittingCreate(false);
+            return;
+          }
+          const saved = await res.json();
+          createdSec = {
+            id: saved.id,
+            guardCode: saved.guard_code,
+            name: saved.name,
+            phone: saved.phone,
+            currentGate: saved.current_gate,
+            shiftName: saved.shift_name,
+            shiftStart: saved.shift_start,
+            shiftEnd: saved.shift_end,
+            status: saved.status,
+          };
+        }
+        setSecurities(prev => [...prev, createdSec]);
+      }
+    } catch {
+      if (isSupervisor) {
+        setSupervisors(prev => [
+          ...prev,
+          {
+            supervisorCode: guardId.trim(),
+            name: guardName.trim(),
+            department: "Campus Security & Safety",
+            assignedZone: assignedPost,
+            phone: mobileNumber.trim(),
+          },
+        ]);
+      } else {
+        setSecurities(prev => [
+          ...prev,
+          {
+            guardCode: guardId.trim(),
+            name: guardName.trim(),
+            phone: mobileNumber.trim(),
+            currentGate: assignedPost,
+            shiftName: employmentType,
+            shiftStart,
+            shiftEnd,
+            status: "On Duty",
+          },
+        ]);
+      }
+    }
+
+    if (onAddAuditLog) {
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
       onAddAuditLog({
         id: `AUD-${isSupervisor ? "SUP" : "GRD"}-${Date.now()}`,
-        timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-        dateTime: now.toISOString(),
+        timestamp,
+        dateTime,
         editedBy: editorName,
         editorRole,
         action: "User Created",
@@ -4316,9 +4925,11 @@ function CreateGuard({
         ],
       });
     }
+    setSubmittingCreate(false);
     setCreated(true);
     window.scrollTo(0, 0);
   };
+
   if (created) return <div className="success-page">
     <div className="success-symbol"><UserCheck size={38} /></div>
     <Status tone="green">
@@ -4342,39 +4953,266 @@ function CreateGuard({
       <div><span>{isSupervisor ? tr("Assigned scope", "ஒதுக்கப்பட்ட வரம்பு") : tr("Assigned post", "ஒதுக்கப்பட்ட பணி")}</span><strong>{assignedPost}</strong></div>
       <div><span>{tr("Shift", "ஷிப்ட்")}</span><strong>{shiftStart}–{shiftEnd}</strong></div>
     </section>
-    <Button onClick={() => go(backScreen)}>
-      {backScreen === "home"
-        ? tr("Return to CSO portal", "CSO தளத்திற்குத் திரும்பு")
-        : tr("Return to security assignments", "பாதுகாப்பு ஒதுக்கீடுகளுக்குத் திரும்பு")}
+    <Button onClick={() => { setCreated(false); setCreating(false); }}>
+      {tr("Back to Securities & Supervisors", "பாதுகாப்பு & மேற்பார்வையாளர் பட்டியலுக்குத் திரும்பு")}
     </Button>
-    <Button variant="secondary" onClick={() => setCreated(false)}>
+    <Button variant="secondary" onClick={() => openCreateForm(selectedType)}>
       {isSupervisor
         ? tr("Create another supervisor", "மற்றொரு மேற்பார்வையாளரை உருவாக்கு")
         : tr("Create another security user", "மற்றொரு பாதுகாப்பு பயனரை உருவாக்கு")}
     </Button>
   </div>;
 
+  if (!creating) {
+    return <>
+      <TopBar
+        title={tr("Securities & Supervisors", "பாதுகாப்பு & மேற்பார்வையாளர்கள்")}
+        subtitle={tr(`Institution B · ${editorRole} directory`, `நிறுவனம் B · ${editorRole} பட்டியல்`)}
+        back={() => go(backScreen)}
+        action={
+          <button
+            type="button"
+            className="icon-btn primary"
+            onClick={() => openCreateForm(selectedType)}
+            aria-label={isSupervisor ? tr("Add supervisor", "மேற்பார்வையாளரைச் சேர்") : tr("Add security", "பாதுகாப்பு அதிகாரியைச் சேர்")}
+          >
+            <Plus size={19} />
+          </button>
+        }
+      />
+      <div className="page-content">
+        <div
+          className="report-classification-row"
+          role="tablist"
+          aria-label={tr("Securities and supervisors", "பாதுகாப்பு மற்றும் மேற்பார்வையாளர்கள்")}
+          style={{ marginBottom: "14px" }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isSupervisor}
+            className={`report-class-pill ${!isSupervisor ? "active auth" : ""}`}
+            onClick={() => handleSelectTab("security")}
+          >
+            <ShieldCheck size={15} />
+            {tr("Security", "பாதுகாப்பு")} ({securities.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isSupervisor}
+            className={`report-class-pill ${isSupervisor ? "active auth" : ""}`}
+            onClick={() => handleSelectTab("supervisor")}
+          >
+            <UserCheck size={15} />
+            {tr("Supervisor", "மேற்பார்வையாளர்")} ({supervisors.length})
+          </button>
+        </div>
+
+        <div className="portal-user-list">
+          {!isSupervisor ? (
+            securities.map(item => {
+              const key = `sec:${item.guardCode}`;
+              const isEditing = editingKey === key;
+              const initials = item.name.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase() || "SG";
+              return (
+                <section key={item.id ?? item.guardCode}>
+                  <div className="person-avatar">{initials}</div>
+                  <div>
+                    <strong>{item.name}</strong>
+                    <span>{item.guardCode} · {item.currentGate}</span>
+                    <small>{item.shiftName} ({item.shiftStart}–{item.shiftEnd}) · {item.phone}</small>
+                  </div>
+                  <Status tone={item.status === "On Duty" ? "green" : item.status === "Break" ? "amber" : "red"}>
+                    {item.status}
+                  </Status>
+                  <button
+                    type="button"
+                    className="user-edit-button"
+                    onClick={() => startEditSecurity(item)}
+                    aria-label={`Edit ${item.name}`}
+                    aria-expanded={isEditing}
+                    style={{ width: "auto", padding: "0 9px", display: "inline-flex", gap: "4px", fontSize: "9px", fontWeight: 700, color: "#1d55a0" }}
+                  >
+                    <Pencil size={13} />
+                    {isEditing ? tr("Close", "மூடு") : tr("Edit", "திருத்து")}
+                  </button>
+                  {isEditing && (
+                    <div className="portal-user-editor">
+                      <div className="audit-detail-title">{tr("EDIT SECURITY DETAILS", "பாதுகாப்பு விவரங்களைத் திருத்து")}</div>
+                      <div className="form-stack">
+                        <label className="field">
+                          <span>{tr("Full name", "முழுப் பெயர்")}</span>
+                          <input value={secDraft.name} onChange={e => setSecDraft(cur => ({ ...cur, name: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")}</span>
+                          <input value={secDraft.guardCode} onChange={e => setSecDraft(cur => ({ ...cur, guardCode: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Official mobile number", "கைபேசி எண்")}</span>
+                          <input type="tel" value={secDraft.phone} onChange={e => setSecDraft(cur => ({ ...cur, phone: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")}</span>
+                          <input value={secDraft.currentGate} onChange={e => setSecDraft(cur => ({ ...cur, currentGate: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Shift name", "ஷிப்ட் பெயர்")}</span>
+                          <input value={secDraft.shiftName} onChange={e => setSecDraft(cur => ({ ...cur, shiftName: e.target.value }))} />
+                        </label>
+                        <div className="two-fields">
+                          <label className="field">
+                            <span>{tr("Shift starts", "ஷிப்ட் தொடக்கம்")}</span>
+                            <input value={secDraft.shiftStart} onChange={e => setSecDraft(cur => ({ ...cur, shiftStart: e.target.value }))} />
+                          </label>
+                          <label className="field">
+                            <span>{tr("Shift ends", "ஷிப்ட் முடிவு")}</span>
+                            <input value={secDraft.shiftEnd} onChange={e => setSecDraft(cur => ({ ...cur, shiftEnd: e.target.value }))} />
+                          </label>
+                        </div>
+                        <label className="field">
+                          <span>{tr("Duty status", "பணி நிலை")}</span>
+                          <select value={secDraft.status} onChange={e => setSecDraft(cur => ({ ...cur, status: e.target.value }))}>
+                            <option value="On Duty">On Duty</option>
+                            <option value="Break">Break</option>
+                            <option value="Off Duty">Off Duty</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span>{tr("Comment / Reason for Edit", "மாற்றத்திற்கான காரணம்")}</span>
+                          <textarea rows={2} value={editComment} onChange={e => setEditComment(e.target.value)} placeholder={tr("Optional reason or assignment update note...", "விருப்பக் குறிப்பு...")} />
+                        </label>
+                        {editError && <small className="field-error">{editError}</small>}
+                      </div>
+                      <div className="editor-actions">
+                        <Button variant="secondary" onClick={() => setEditingKey(null)}>{tr("Cancel", "ரத்து செய்")}</Button>
+                        <Button onClick={() => void saveSecurityEdit(item)} disabled={savingEdit}>
+                          {savingEdit ? tr("Saving...", "சேமிக்கிறது...") : tr("Save changes", "மாற்றங்களைச் சேமி")}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            })
+          ) : (
+            supervisors.map(item => {
+              const key = `sup:${item.supervisorCode}`;
+              const isEditing = editingKey === key;
+              const initials = item.name.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase() || "SP";
+              return (
+                <section key={item.id ?? item.supervisorCode}>
+                  <div className="person-avatar">{initials}</div>
+                  <div>
+                    <strong>{item.name}</strong>
+                    <span>{item.supervisorCode} · {item.assignedZone}</span>
+                    <small>{item.department} · {item.phone || "—"}</small>
+                  </div>
+                  <Status tone="green">{tr("Active", "செயலில்")}</Status>
+                  <button
+                    type="button"
+                    className="user-edit-button"
+                    onClick={() => startEditSupervisor(item)}
+                    aria-label={`Edit ${item.name}`}
+                    aria-expanded={isEditing}
+                    style={{ width: "auto", padding: "0 9px", display: "inline-flex", gap: "4px", fontSize: "9px", fontWeight: 700, color: "#1d55a0" }}
+                  >
+                    <Pencil size={13} />
+                    {isEditing ? tr("Close", "மூடு") : tr("Edit", "திருத்து")}
+                  </button>
+                  {isEditing && (
+                    <div className="portal-user-editor">
+                      <div className="audit-detail-title">{tr("EDIT SUPERVISOR DETAILS", "மேற்பார்வையாளர் விவரங்களைத் திருத்து")}</div>
+                      <div className="form-stack">
+                        <label className="field">
+                          <span>{tr("Full name", "முழுப் பெயர்")}</span>
+                          <input value={supDraft.name} onChange={e => setSupDraft(cur => ({ ...cur, name: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Supervisor employee ID", "மேற்பார்வையாளர் பணியாளர் எண்")}</span>
+                          <input value={supDraft.supervisorCode} onChange={e => setSupDraft(cur => ({ ...cur, supervisorCode: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Phone number", "கைபேசி எண்")}</span>
+                          <input type="tel" value={supDraft.phone} onChange={e => setSupDraft(cur => ({ ...cur, phone: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Department", "துறை")}</span>
+                          <input value={supDraft.department} onChange={e => setSupDraft(cur => ({ ...cur, department: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Assigned campus / zone", "ஒதுக்கப்பட்ட வளாகம் / மண்டலம்")}</span>
+                          <input value={supDraft.assignedZone} onChange={e => setSupDraft(cur => ({ ...cur, assignedZone: e.target.value }))} />
+                        </label>
+                        <label className="field">
+                          <span>{tr("Comment / Reason for Edit", "மாற்றத்திற்கான காரணம்")}</span>
+                          <textarea rows={2} value={editComment} onChange={e => setEditComment(e.target.value)} placeholder={tr("Optional reason or scope update note...", "விருப்பக் குறிப்பு...")} />
+                        </label>
+                        {editError && <small className="field-error">{editError}</small>}
+                      </div>
+                      <div className="editor-actions">
+                        <Button variant="secondary" onClick={() => setEditingKey(null)}>{tr("Cancel", "ரத்து செய்")}</Button>
+                        <Button onClick={() => void saveSupervisorEdit(item)} disabled={savingEdit}>
+                          {savingEdit ? tr("Saving...", "சேமிக்கிறது...") : tr("Save changes", "மாற்றங்களைச் சேமி")}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </>;
+  }
+
   return <>
     <TopBar
-      title={isSupervisor ? tr("Create supervisor account", "மேற்பார்வையாளர் கணக்கை உருவாக்கு") : tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")}
-      subtitle={tr(`Institution B · ${editorRole} action`, `நிறுவனம் B · ${editorRole} செயல்`)}
-      back={() => go(backScreen)}
+      title={isSupervisor ? tr("Create supervisor", "மேற்பார்வையாளரை உருவாக்கு") : tr("Create security", "பாதுகாப்பு கணக்கை உருவாக்கு")}
+      subtitle={tr("Securities & Supervisors", "பாதுகாப்பு & மேற்பார்வையாளர்கள்")}
+      back={() => setCreating(false)}
     />
     <form className="page-content form-page" onSubmit={handleCreateGuard}>
-      <div className="form-section-title"><span>1</span><div><strong>{isSupervisor ? tr("Supervisor identity", "மேற்பார்வையாளர் அடையாளம்") : tr("Security identity", "பாதுகாப்பு அடையாளம்")}</strong></div></div>
+      <div className="form-section-title"><span>1</span><div><strong>{tr("Select user role", "பயனர் பதவியைத் தேர்ந்தெடுக்கவும்")}</strong></div></div>
+      <div className="form-stack guard-form" style={{ marginBottom: "14px" }}>
+        <label className="field">
+          <span>{tr("Account type", "கணக்கு வகை")} <b>*</b></span>
+          <div className="report-classification-row" role="group" aria-label={tr("Account type", "கணக்கு வகை")}>
+            <button
+              type="button"
+              className={`report-class-pill ${selectedType === "security" ? "active auth" : ""}`}
+              onClick={() => handleSelectTypeInForm("security")}
+            >
+              <ShieldCheck size={15} />
+              {tr("Security", "பாதுகாப்பு")}
+            </button>
+            <button
+              type="button"
+              className={`report-class-pill ${selectedType === "supervisor" ? "active auth" : ""}`}
+              onClick={() => handleSelectTypeInForm("supervisor")}
+            >
+              <UserCheck size={15} />
+              {tr("Supervisor", "மேற்பார்வையாளர்")}
+            </button>
+          </div>
+        </label>
+      </div>
+      <div className="form-section-title"><span>2</span><div><strong>{isSupervisor ? tr("Supervisor identity", "மேற்பார்வையாளர் அடையாளம்") : tr("Security identity", "பாதுகாப்பு அடையாளம்")}</strong></div></div>
       <div className="form-stack guard-form">
         <label className="field"><span>{tr("Full name", "முழுப் பெயர்")} <b>*</b></span><input required placeholder={tr("Enter the officer's legal name", "அதிகாரியின் முழுப் பெயரை உள்ளிடவும்")} value={guardName} onChange={e => setGuardName(e.target.value)} /></label>
-        <label className="field"><span>{isSupervisor ? tr("Supervisor employee ID", "மேற்பார்வையாளர் பணியாளர் எண்") : tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")} <b>*</b></span><input required placeholder={isSupervisor ? "e.g. SUP-B-1086" : "e.g. GRD-B-1086"} value={guardId} onChange={e => setGuardId(e.target.value)} /></label>
-        <label className="field"><span>{tr("Employment type", "வேலை வகை")} <b>*</b></span><select required defaultValue="Full-time"><option value="Full-time">{translateEmploymentType(isTamil, "Full-time")}</option><option value="Contract">{translateEmploymentType(isTamil, "Contract")}</option>{!isSupervisor && <option value="Relief security">{translateEmploymentType(isTamil, "Relief security")}</option>}</select></label>
+        <label className="field"><span>{isSupervisor ? tr("Supervisor employee ID", "மேற்பார்வையாளர் பணியாளர் எண்") : tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")} <b>*</b></span><input required placeholder={isSupervisor ? "e.g. SUP-02" : "e.g. SG-105"} value={guardId} onChange={e => setGuardId(e.target.value)} /></label>
+        <label className="field"><span>{tr("Employment type", "வேலை வகை")} <b>*</b></span><select required value={employmentType} onChange={e => setEmploymentType(e.target.value)}><option value="Full-time">{translateEmploymentType(isTamil, "Full-time")}</option><option value="Contract">{translateEmploymentType(isTamil, "Contract")}</option>{!isSupervisor && <option value="Relief security">{translateEmploymentType(isTamil, "Relief security")}</option>}</select></label>
         <label className="field"><span>{tr("Date of joining", "சேர்ந்த தேதி")} <b>*</b></span><input required type="date" defaultValue="2025-06-16" /></label>
       </div>
-      <div className="form-section-title"><span>2</span><div><strong>{tr("Contact and sign-in", "தொடர்பு & உள்நுழைவு")}</strong></div></div>
+      <div className="form-section-title"><span>3</span><div><strong>{tr("Contact and sign-in", "தொடர்பு & உள்நுழைவு")}</strong></div></div>
       <div className="form-stack guard-form">
-        <label className="field"><span>{tr("Official mobile number", "அதிகாரப்பூர்வ கைபேசி எண்")} <b>*</b></span><input required type="tel" placeholder={tr("Enter 10-digit mobile number", "10 இலக்க கைபேசி எண்ணை உள்ளிடவும்")} defaultValue="9876543210" /></label>
+        <label className="field"><span>{tr("Official mobile number", "அதிகாரப்பூர்வ கைபேசி எண்")} <b>*</b></span><input required type="tel" placeholder={tr("Enter 10-digit mobile number", "10 இலக்க கைபேசி எண்ணை உள்ளிடவும்")} value={mobileNumber} onChange={e => setMobileNumber(e.target.value)} /></label>
         <label className="field"><span>{tr("Work email", "பணி மின்னஞ்சல்")} <small>({tr("optional", "விருப்பம்")})</small></span><input type="email" placeholder="name@institution.edu" /></label>
         <label className="field"><span>{tr("Emergency contact", "அவசர தொடர்பு")} <b>*</b></span><input required type="tel" placeholder={tr("Enter emergency contact number", "அவசர தொடர்பு எண்ணை உள்ளிடவும்")} defaultValue="9876501234" /></label>
       </div>
-      <div className="form-section-title"><span>3</span><div><strong>{isSupervisor ? tr("Supervisor scope & shift", "மேற்பார்வையாளர் வரம்பு & ஷிப்ட்") : tr("Duty assignment", "பணி ஒதுக்கீடு")}</strong></div></div>
+      <div className="form-section-title"><span>4</span><div><strong>{isSupervisor ? tr("Supervisor scope & shift", "மேற்பார்வையாளர் வரம்பு & ஷிப்ட்") : tr("Duty assignment", "பணி ஒதுக்கீடு")}</strong></div></div>
       <div className="form-stack guard-form">
         <label className="field"><span>{tr("Institution", "நிறுவனம்")} <b>*</b></span><input required value="Institution B" readOnly /></label>
         <label className="field"><span>{isSupervisor ? tr("Assigned campus / block", "ஒதுக்கப்பட்ட வளாகம் / தொகுதி") : tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")} <b>*</b></span><select required value={assignedPost} onChange={e => setAssignedPost(e.target.value)}>{postOptions.map(opt => <option key={opt}>{opt}</option>)}</select></label>
@@ -4382,10 +5220,11 @@ function CreateGuard({
           <label className="field"><span>{tr("Shift starts", "ஷிப்ட் தொடக்கம்")} <b>*</b></span><input required type="time" value={shiftStart} onChange={e => setShiftStart(e.target.value)} /></label>
           <label className="field"><span>{tr("Shift ends", "ஷிப்ட் முடிவு")} <b>*</b></span><input required type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></label>
         </div>
-        <label className="field"><span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span><VoiceCommentField fieldId={`create-${accountType}-comments`} rows={3} placeholder={tr("Optional onboarding or assignment notes", "விருப்ப பணி ஒதுக்கீட்டு குறிப்புகள்")} value={supervisorNotes} onChangeValue={setSupervisorNotes} /></label>
+        <label className="field"><span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span><VoiceCommentField fieldId={`create-${selectedType}-comments`} rows={3} placeholder={tr("Optional onboarding or assignment notes", "விருப்ப பணி ஒதுக்கீட்டு குறிப்புகள்")} value={supervisorNotes} onChangeValue={setSupervisorNotes} /></label>
       </div>
+      {createError && <div className="login-error" style={{ marginBottom: "10px" }}><AlertTriangle size={14} />{createError}</div>}
       <label className="confirmation-check"><input required type="checkbox" defaultChecked /><span>{tr("I confirm that the employment details and initial duty assignment are correct.", "பணி விவரங்கள் மற்றும் ஆரம்பப் பணி ஒதுக்கீடு சரியானவை என உறுதிப்படுத்துகிறேன்.")} <b>*</b></span></label>
-      <Button type="submit" icon={<UserPlus size={17} />}>{isSupervisor ? tr("Create supervisor account", "மேற்பார்வையாளர் கணக்கை உருவாக்கு") : tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
+      <Button type="submit" disabled={submittingCreate} icon={<UserPlus size={17} />}>{submittingCreate ? tr("Creating...", "உருவாக்கப்படுகிறது...") : isSupervisor ? tr("Create supervisor account", "மேற்பார்வையாளர் கணக்கை உருவாக்கு") : tr("Create security account", "பாதுகாப்பு கணக்கை உருவாக்கு")}</Button>
     </form>
   </>;
 }
@@ -4404,7 +5243,7 @@ function Audit({
   const { tr } = useLanguage();
   const [activeTab, setActiveTab] = useState<"unauthorised" | "worklog">("unauthorised");
   const [auditFrom, setAuditFrom] = useState("2025-06-16");
-  const [auditTo, setAuditTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [auditTo, setAuditTo] = useState(() => getLocalIsoDate());
   const [selectedOfficerName, setSelectedOfficerName] = useState<string | null>(null);
   const [apiRecords, setApiRecords] = useState<LogRecord[] | null>(null);
 
@@ -4419,7 +5258,9 @@ function Audit({
       .then(data => {
         if (!active) return;
         if (data && Array.isArray(data.records)) {
-          const mapped: LogRecord[] = data.records.map((r: any) => ({
+          const mapped: LogRecord[] = data.records.map((r: any) => {
+            const localDt = backendTimestampToLocal(r.timestamp);
+            return {
             initials: r.name
               ? r.name.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() || "UP"
               : "UP",
@@ -4428,10 +5269,8 @@ function Audit({
             institution: "SRM GROUP OF INSTITUTIONS TRICHY",
             department: r.department || "Not available",
             block: r.location_block || "Main Gate",
-            time: r.timestamp
-              ? new Date(r.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
-              : "00:00",
-            dateTime: r.timestamp ? (r.timestamp.includes("T") ? r.timestamp : r.timestamp.replace(" ", "T")) : "",
+            time: localDt.time,
+            dateTime: localDt.dateTime,
             event: "Denied",
             tone: "red",
             personType: "Unauthorised",
@@ -4451,7 +5290,8 @@ function Audit({
             address: (r.review_actions && r.review_actions.length > 0 && r.review_actions[r.review_actions.length - 1].address) || undefined,
             location: r.location_block || (r.review_actions && r.review_actions.length > 0 && r.review_actions[r.review_actions.length - 1].location) || undefined,
             vehicleNumber: (r.review_actions && r.review_actions.length > 0 && r.review_actions[r.review_actions.length - 1].vehicle_number) || undefined,
-          }));
+          };
+          });
           setApiRecords(mapped);
         }
       })
@@ -5863,7 +6703,13 @@ function AccessDenied({ role, go }: { role: Role; go: (screen: Screen) => void }
   </>;
 }
 
-function OversightHome({ role, go }: { role: "cso" | "manager"; go: (screen: Screen) => void }) {
+function OversightHome({
+  role,
+  go,
+}: {
+  role: "cso" | "manager";
+  go: (screen: Screen) => void;
+}) {
   const cso = role === "cso";
   const stats = [["1,842", "Authorized"], ["6", "Unauthorized"]];
   return <>
@@ -5884,13 +6730,9 @@ function OversightHome({ role, go }: { role: "cso" | "manager"; go: (screen: Scr
         </div>
       )}
       <div className="admin-list">
-        {cso && <button onClick={() => go("alerts")}><span className="amber-icon"><ShieldAlert size={21} /></span><div><strong>Security alerts & review</strong><small>Take action: Authorised, Unauthorised or Revoke</small></div><ChevronRight size={18} /></button>}
-        {cso && <button onClick={() => go("audit")}><span><FileClock size={21} /></span><div><strong>Audit records</strong></div><ChevronRight size={18} /></button>}
         {cso && <button onClick={() => go("campus-entries")}><span><DoorOpen size={21} /></span><div><strong>Institution entry logs</strong></div><ChevronRight size={18} /></button>}
         {cso && <button onClick={() => go("login-logs")}><span><FileClock size={21} /></span><div><strong>Worklog</strong></div><ChevronRight size={18} /></button>}
-        {cso && <button onClick={() => go("create-guard")}><span><UserPlus size={21} /></span><div><strong>Create new security account</strong><small>Provision security officer account & shift</small></div><ChevronRight size={18} /></button>}
-        {cso && <button onClick={() => go("create-supervisor")}><span><UserCheck size={21} /></span><div><strong>Create new supervisor</strong><small>Provision campus supervisor account & scope</small></div><ChevronRight size={18} /></button>}
-        {!cso && <button onClick={() => go("add-student")}><span className="amber-icon"><UserPlus size={21} /></span><div><strong>Add new student</strong><small>Manual entry with photo & face model training</small></div><ChevronRight size={18} /></button>}
+        {cso && <button onClick={() => go("create-guard")}><span><UserPlus size={21} /></span><div><strong>Securities &amp; Supervisors</strong><small>View, edit &amp; add security or supervisor accounts</small></div><ChevronRight size={18} /></button>}
         <button onClick={() => go("manager-students")}><span><Users size={21} /></span><div><strong>Manage institution students</strong><small>View & edit student details</small></div><ChevronRight size={18} /></button>
         {!cso && <button onClick={() => go("institution-users")}><span><UserCog size={21} /></span><div><strong>Institution users</strong><small>Manage officers & staff</small></div><ChevronRight size={18} /></button>}
         {!cso && <button onClick={() => go("campus-entries")}><span><DoorOpen size={21} /></span><div><strong>Institution entry logs</strong></div><ChevronRight size={18} /></button>}
@@ -6079,14 +6921,14 @@ function UserAdministration({
         });
       }
       const statusOnlyChanged = existing.active !== updatedUser.active;
-      const now = new Date();
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
       const changeSummary = changes.length > 0
         ? `Updated ${changes.slice(0, 2).map(c => c.field).join(", ")}${changes.length > 2 ? ` +${changes.length - 2} more` : ""} for ${updatedUser.name}`
         : `Updated user account details for ${updatedUser.name}`;
       onAddAuditLog({
         id: `AUD-USR-${Date.now()}`,
-        timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-        dateTime: now.toISOString(),
+        timestamp,
+        dateTime,
         editedBy: "Avery Williams",
         editorRole: "Super admin",
         action: statusOnlyChanged ? "User Status Changed" : "User Details Updated",
@@ -6111,11 +6953,11 @@ function UserAdministration({
       ...prev,
     ]);
     if (onAddAuditLog) {
-      const now = new Date();
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
       onAddAuditLog({
         id: `AUD-UC-${Date.now()}`,
-        timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-        dateTime: now.toISOString(),
+        timestamp,
+        dateTime,
         editedBy: "Avery Williams",
         editorRole: "Super admin",
         action: "User Created",
@@ -6160,7 +7002,7 @@ function Worklog({
   const [roleFilter, setRoleFilter] = useState("All designations");
   const [institutionFilter, setInstitutionFilter] = useState("All institutions");
   const [fromDate, setFromDate] = useState("2025-06-16");
-  const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState(() => getLocalIsoDate());
   const [selectedOfficerName, setSelectedOfficerName] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -6169,7 +7011,7 @@ function Worklog({
     return () => clearInterval(id);
   }, []);
 
-  const todayIso = new Date(nowMs).toISOString().slice(0, 10);
+  const todayIso = getLocalIsoDate(new Date(nowMs));
   const liveEntry = buildLiveSessionWorklogEntry(session, nowMs, todayIso);
   const combinedEntries = liveEntry
     ? [
@@ -6221,10 +7063,6 @@ function Worklog({
     );
   }
 
-  const loginTs = session?.timestamp || nowMs;
-  const elapsedMs = Math.max(0, nowMs - loginTs);
-  const activeRoleLabel = session?.role ? roleMeta[session.role]?.label : "Portal User";
-
   return (
     <>
       <TopBar
@@ -6233,18 +7071,6 @@ function Worklog({
         back={() => go("home")}
       />
       <div className="page-content">
-        {session && (
-          <section className="worklog-active-session" aria-label="Current login session duration">
-            <div>
-              <span>ACTIVE SESSION · TIME USED SINCE LOGIN</span>
-              <strong>{formatElapsedSeconds(elapsedMs)}</strong>
-              <small>
-                {session.fullName} ({activeRoleLabel}) · Logged in at {formatLoginClockTime(loginTs)}
-              </small>
-            </div>
-            <Status tone="green">Active</Status>
-          </section>
-        )}
         {scope === "admin" && (
           <section className="day-tiles" aria-label="Today's activity">
             <div className="day-tiles-head"><strong>Today</strong><span>16 Jun 2025</span></div>
@@ -6346,7 +7172,7 @@ function CampusEntries({
   const [category, setCategory] = useState("All Categories");
   const [query, setQuery] = useState("");
   const [fromDate, setFromDate] = useState("2025-06-16T08:00");
-  const [toDate, setToDate] = useState(() => `${new Date().toISOString().slice(0, 10)}T23:59`);
+  const [toDate, setToDate] = useState(() => `${getLocalIsoDate()}T23:59`);
   const [dbLogs, setDbLogs] = useState<LogRecord[] | null>(null);
 
   useEffect(() => {
@@ -6356,10 +7182,7 @@ function CampusEntries({
       .then((data: any[]) => {
         if (!active || !Array.isArray(data)) return;
         const mapped: LogRecord[] = data.map((item: any) => {
-          const dt = item.timestamp
-            ? (item.timestamp.includes("T") ? item.timestamp.slice(0, 19) : item.timestamp.replace(" ", "T").slice(0, 19))
-            : new Date().toISOString().slice(0, 19);
-          const timePart = dt.length >= 16 ? dt.slice(11, 16) : "10:00";
+          const { dateTime: dt, time: timePart } = backendTimestampToLocal(item.timestamp);
           const isDenied = item.verification_status === "Unauthorized" || item.review_status === "Unauthorised";
           const actionTaken = (item.review_actions && item.review_actions.length > 0) ? item.review_actions[item.review_actions.length - 1].action_taken : undefined;
           const address = (item.review_actions && item.review_actions.length > 0) ? item.review_actions[item.review_actions.length - 1].address : undefined;
@@ -6548,11 +7371,11 @@ function AssignSupervisor({
   const handleAssignSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (onAddAuditLog) {
-      const now = new Date();
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
       onAddAuditLog({
         id: `AUD-SUP-${Date.now()}`,
-        timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-        dateTime: now.toISOString(),
+        timestamp,
+        dateTime,
         editedBy: "Avery Williams",
         editorRole: "Super admin",
         action: "Security Assignment Updated",
@@ -8090,11 +8913,11 @@ export default function App() {
     });
     setAdminLogFieldVisibility(next);
     try { localStorage.setItem("campus_secure_log_field_visibility", JSON.stringify(next)); } catch (e) {}
-    const now = new Date();
+    const { timestamp, dateTime } = nowLocalAuditTimestamps();
     addAuditLog({
       id: `AUD-VIS-${Date.now()}`,
-      timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-      dateTime: now.toISOString(),
+      timestamp,
+      dateTime,
       editedBy: "Avery Williams",
       editorRole: "Super admin",
       action: "Settings Modified",
@@ -8122,11 +8945,11 @@ export default function App() {
     });
     setManagerEditPermissions(next);
     try { localStorage.setItem("campus_secure_manager_edit_permissions", JSON.stringify(next)); } catch (e) {}
-    const now = new Date();
+    const { timestamp, dateTime } = nowLocalAuditTimestamps();
     addAuditLog({
       id: `AUD-PERM-${Date.now()}`,
-      timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-      dateTime: now.toISOString(),
+      timestamp,
+      dateTime,
       editedBy: "Avery Williams",
       editorRole: "Super admin",
       action: "Access Permissions Updated",
@@ -8180,7 +9003,7 @@ export default function App() {
   const recordUnauthorizedEvent = (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string) => {
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    const dateStr = now.toISOString().slice(0, 10);
+    const dateStr = getLocalIsoDate(now);
     const dateTimeStr = `${dateStr}T${timeStr}`;
     const randNum = Date.now().toString().slice(-4) + Math.floor(10 + Math.random() * 90);
     const logId = `DEN-•••-${randNum}`;
@@ -8330,7 +9153,7 @@ export default function App() {
     if (capturedImage) {
       const now = new Date();
       const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      const dateStr = now.toISOString().slice(0, 10);
+      const dateStr = getLocalIsoDate(now);
       const dateTimeStr = `${dateStr}T${timeStr}`;
       const randNum = Math.floor(1000 + Math.random() * 9000);
       const logId = `DEN-•••-${randNum}`;
@@ -8622,8 +9445,8 @@ export default function App() {
     else content = <AccessSupervisorHome go={go} todayCount={todayPassCount} />;
   } else if (role === "supervisor") {
     if (screen === "scan") content = <LevelOneScan role="supervisor" go={go} completeScan={completeScan} logs={logs} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} onRecordEvent={recordUnauthorizedEvent} />;
-    else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="supervisor" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="supervisor" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.supervisor.name} editorRole="Campus Supervisor" />;
@@ -8631,8 +9454,8 @@ export default function App() {
     else content = <SupervisorHome go={go} reviews={reviews} logs={logs} />;
   } else if (role === "cso") {
     if (screen === "scan") content = <LevelOneScan role="cso" go={go} completeScan={completeScan} logs={logs} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} onRecordEvent={recordUnauthorizedEvent} />;
-    else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="cso" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="cso" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
@@ -8652,11 +9475,11 @@ export default function App() {
         role={role}
         students={studentsList}
         onUpdateStudent={(updatedStudent, changeMeta) => {
-          const now = new Date();
+          const { timestamp, dateTime } = nowLocalAuditTimestamps();
           const auditLog: AuditLogItem = {
             id: `AUD-ACC-${Date.now()}`,
-            timestamp: now.toISOString().replace("T", " ").slice(0, 19),
-            dateTime: now.toISOString(),
+            timestamp,
+            dateTime,
             editedBy: roleMeta["welfare"]?.name || "Dr. Kavitha Rao",
             editorRole: "Student Welfare",
             action: "Accommodation Updated",

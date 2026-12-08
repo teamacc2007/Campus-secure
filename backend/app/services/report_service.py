@@ -15,6 +15,7 @@ from app.schemas.report import (
     STATUS_ESCALATED_TO_CSO,
     STATUS_PENDING_REVIEW,
     STATUS_REVOKED,
+    DirectActionReportCreate,
     ReportAuthorisedLookupOut,
     ReportCreate,
 )
@@ -52,7 +53,6 @@ def lookup_authorised_person(db: Session, identifier: str) -> Tuple[str, str, st
         details: Dict[str, Any] = {
             "person_type": "Student",
             "register_number": student.register_number,
-            "authorisation_status": "Active" if student.is_active else "Inactive",
             "department": student.department,
             "year": student.year_roman,
             "batch": student.batch,
@@ -77,7 +77,6 @@ def lookup_authorised_person(db: Session, identifier: str) -> Tuple[str, str, st
         details = {
             "person_type": "Staff",
             "employee_id": staff.employee_id,
-            "authorisation_status": "Active" if staff.is_active else "Inactive",
             "department": staff.department,
             "designation": staff.designation,
         }
@@ -396,6 +395,88 @@ def revoke_report(db: Session, report_id: str, reason: str, current_user: User) 
         comments=reason,
         previous_status=prev_status,
         new_status=STATUS_REVOKED,
+        timestamp=now,
+    )
+    db.commit()
+    return _fetch_report_or_404(db, report.report_id)
+
+
+def create_direct_action_report(
+    db: Session,
+    payload: DirectActionReportCreate,
+    current_user: User,
+) -> Report:
+    if payload.client_submission_id:
+        existing = (
+            db.query(Report)
+            .options(selectinload(Report.history))
+            .filter(Report.client_submission_id == payload.client_submission_id)
+            .first()
+        )
+        if existing:
+            return existing
+
+    now = _utcnow()
+    today = now.strftime("%Y%m%d")
+    report_id = f"ACT-{today}-{secrets.token_hex(3).upper()}"
+    while db.query(Report.id).filter(Report.report_id == report_id).first():
+        report_id = f"ACT-{today}-{secrets.token_hex(3).upper()}"
+
+    person_name = payload.person_name or "Campus Incident / General"
+    mobile_number = payload.mobile_number or "Not provided"
+    reg_num = payload.register_number
+    auth_details: Dict[str, Any] = {"source": f"{current_user.role.upper()} Direct Action Report"}
+
+    if reg_num:
+        try:
+            db_name, db_reg, db_mobile, db_details = lookup_authorised_person(db, reg_num)
+            person_name = db_name
+            reg_num = db_reg
+            if db_mobile and db_mobile != "Not on record":
+                mobile_number = db_mobile
+            auth_details = db_details
+        except HTTPException:
+            pass
+
+    is_cso = current_user.role == "cso"
+    report = Report(
+        report_id=report_id,
+        client_submission_id=payload.client_submission_id,
+        classification=payload.classification,
+        person_name=person_name,
+        mobile_number=mobile_number,
+        register_number=reg_num,
+        authorisation_details=auth_details,
+        location_block=payload.location_block or "Institution B Campus",
+        security_comments=payload.notes or "",
+        reported_by_user_id=current_user.id,
+        reported_by_name=current_user.full_name,
+        reported_by_username=current_user.username,
+        reported_by_role=current_user.role,
+        reported_by_identifier=current_user.username,
+        status=STATUS_ACTION_TAKEN,
+        supervisor_comments=payload.action_taken if not is_cso else None,
+        supervisor_name=current_user.full_name if not is_cso else None,
+        supervisor_id=current_user.username if not is_cso else None,
+        escalated_at=now,
+        cso_comments=payload.action_taken if is_cso else None,
+        cso_name=current_user.full_name if is_cso else None,
+        cso_id=current_user.username if is_cso else None,
+        action_taken_at=now,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(report)
+    db.flush()
+
+    _add_history_entry(
+        db=db,
+        report=report,
+        action_type=STATUS_ACTION_TAKEN,
+        actor=current_user,
+        comments=payload.action_taken,
+        previous_status=None,
+        new_status=STATUS_ACTION_TAKEN,
         timestamp=now,
     )
     db.commit()

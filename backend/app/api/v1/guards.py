@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.guard import SecurityGuard, Supervisor
-from app.schemas.guard import GuardOut, GuardCreate, GuardUpdate, SupervisorOut
+from app.schemas.guard import GuardOut, GuardCreate, GuardUpdate, SupervisorOut, SupervisorCreate, SupervisorUpdate
 from app.api.deps import get_current_user, get_current_user_optional, require_roles
 from app.models.user import User
 
@@ -87,13 +87,21 @@ def update_guard(
     guard_id: int,
     guard_update: GuardUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(["supervisor", "admin"])),
+    current_user: User = Depends(require_roles(["supervisor", "cso", "admin"])),
 ):
     guard = db.query(SecurityGuard).filter(SecurityGuard.id == guard_id).first()
     if not guard:
         raise HTTPException(status_code=404, detail="Guard not found.")
 
     update_data = guard_update.model_dump(exclude_unset=True)
+    if "guard_code" in update_data and update_data["guard_code"] != guard.guard_code:
+        duplicate = db.query(SecurityGuard).filter(
+            SecurityGuard.guard_code == update_data["guard_code"],
+            SecurityGuard.id != guard_id,
+        ).first()
+        if duplicate:
+            raise HTTPException(status_code=400, detail="Guard code already registered.")
+
     for field, value in update_data.items():
         setattr(guard, field, value)
 
@@ -105,6 +113,53 @@ def update_guard(
 @router.get("/supervisors", response_model=List[SupervisorOut])
 def list_supervisors(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    return db.query(Supervisor).all()
+    return db.query(Supervisor).order_by(Supervisor.id).all()
+
+
+@router.post("/supervisors", response_model=SupervisorOut)
+def create_supervisor(
+    supervisor_in: SupervisorCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
+):
+    existing = db.query(Supervisor).filter(
+        Supervisor.supervisor_code == supervisor_in.supervisor_code
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Supervisor code already registered.")
+
+    supervisor = Supervisor(**supervisor_in.model_dump())
+    db.add(supervisor)
+    db.commit()
+    db.refresh(supervisor)
+    return supervisor
+
+
+@router.patch("/supervisors/{supervisor_id}", response_model=SupervisorOut)
+def update_supervisor(
+    supervisor_id: int,
+    supervisor_update: SupervisorUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
+):
+    supervisor = db.query(Supervisor).filter(Supervisor.id == supervisor_id).first()
+    if not supervisor:
+        raise HTTPException(status_code=404, detail="Supervisor not found.")
+
+    update_data = supervisor_update.model_dump(exclude_unset=True)
+    if "supervisor_code" in update_data and update_data["supervisor_code"] != supervisor.supervisor_code:
+        duplicate = db.query(Supervisor).filter(
+            Supervisor.supervisor_code == update_data["supervisor_code"],
+            Supervisor.id != supervisor_id,
+        ).first()
+        if duplicate:
+            raise HTTPException(status_code=400, detail="Supervisor code already registered.")
+
+    for field, value in update_data.items():
+        setattr(supervisor, field, value)
+
+    db.commit()
+    db.refresh(supervisor)
+    return supervisor

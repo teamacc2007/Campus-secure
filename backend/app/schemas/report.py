@@ -59,6 +59,35 @@ class ReportCommentActionRequest(BaseModel):
         return cleaned
 
 
+class DirectActionReportCreate(BaseModel):
+    classification: Literal["AUTHORISED", "UNAUTHORISED"] = "UNAUTHORISED"
+    person_name: Optional[str] = Field(default="Campus Incident / General", max_length=255)
+    mobile_number: Optional[str] = Field(default="Not provided", max_length=50)
+    register_number: Optional[str] = Field(default=None, max_length=100)
+    location_block: Optional[str] = Field(default="Institution B Campus", max_length=150)
+    action_taken: str = Field(..., min_length=1, max_length=4000)
+    notes: Optional[str] = Field(default="", max_length=4000)
+    client_submission_id: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator("action_taken")
+    @classmethod
+    def validate_action_taken_non_empty(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Action taken details are mandatory.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def normalize_fields(self) -> "DirectActionReportCreate":
+        self.person_name = (self.person_name or "").strip() or "Campus Incident / General"
+        self.mobile_number = (self.mobile_number or "").strip() or "Not provided"
+        self.register_number = (self.register_number or "").strip() or None
+        self.location_block = (self.location_block or "").strip() or "Institution B Campus"
+        self.notes = (self.notes or "").strip()
+        self.client_submission_id = (self.client_submission_id or "").strip() or None
+        return self
+
+
 class ReportRevokeRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=4000)
     comments: Optional[str] = Field(default=None, max_length=4000)

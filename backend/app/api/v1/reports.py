@@ -6,6 +6,7 @@ from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.report import (
+    DirectActionReportCreate,
     ReportAuthorisedLookupOut,
     ReportCommentActionRequest,
     ReportCreate,
@@ -44,6 +45,16 @@ def submit_report(
 ):
     _require_exact_roles(current_user, ("security",))
     return report_service.create_report(db, payload, current_user)
+
+
+@router.post("/action-report", response_model=ReportOut, status_code=status.HTTP_201_CREATED)
+def submit_direct_action_report(
+    payload: DirectActionReportCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_exact_roles(current_user, ("supervisor", "cso"))
+    return report_service.create_direct_action_report(db, payload, current_user)
 
 
 @router.get("/", response_model=List[ReportOut])

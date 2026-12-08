@@ -263,3 +263,53 @@ def test_supervisor_maintenance_escalate_cso_action_and_revoke_immutability(clie
     assert rev_res.status_code == 200
     assert rev_res.json()["status"] == "REVOKED"
     assert client.post(f"/api/v1/reports/{rid2}/escalate", headers=_auth(tokens["supervisor"]), json={"comments": "Reopen"}).status_code == 409
+
+
+def test_cso_and_supervisor_direct_action_report(client_and_tokens):
+    client, tokens = client_and_tokens
+
+    # Security and Warden cannot submit direct CSO/Supervisor action reports
+    assert client.post(
+        "/api/v1/reports/action-report",
+        headers=_auth(tokens["security"]),
+        json={"action_taken": "Security should use restrict endpoint"},
+    ).status_code == 403
+
+    # Supervisor submits direct Action Report (even without prior escalation)
+    sup_res = client.post(
+        "/api/v1/reports/action-report",
+        headers=_auth(tokens["supervisor"]),
+        json={
+            "classification": "AUTHORISED",
+            "register_number": "22MBBS041",
+            "location_block": "Main Gate",
+            "action_taken": "Verified late pass and warned student.",
+        },
+    )
+    assert sup_res.status_code == 201
+    sup_body = sup_res.json()
+    assert sup_body["status"] == "ACTION TAKEN"
+    assert sup_body["person_name"] == "Aarav Krishnan"
+    assert sup_body["supervisor_comments"] == "Verified late pass and warned student."
+
+    # CSO submits direct Action Report from CSO portal / post-photo
+    cso_res = client.post(
+        "/api/v1/reports/action-report",
+        headers=_auth(tokens["cso"]),
+        json={
+            "classification": "UNAUTHORISED",
+            "person_name": "Unknown Person",
+            "location_block": "Institution B Campus",
+            "action_taken": "Escorted person off campus and logged incident.",
+        },
+    )
+    assert cso_res.status_code == 201
+    cso_body = cso_res.json()
+    assert cso_body["status"] == "ACTION TAKEN"
+    assert cso_body["cso_comments"] == "Escorted person off campus and logged incident."
+
+    # Both stored reports appear in Supervisor and CSO report feeds
+    cso_feed = client.get("/api/v1/reports/", headers=_auth(tokens["cso"])).json()
+    sup_feed = client.get("/api/v1/reports/", headers=_auth(tokens["supervisor"])).json()
+    assert {r["report_id"] for r in cso_feed} == {sup_body["report_id"], cso_body["report_id"]}
+    assert {r["report_id"] for r in sup_feed} == {sup_body["report_id"], cso_body["report_id"]}

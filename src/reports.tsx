@@ -17,6 +17,7 @@ import {
 import { API_BASE_URL } from "./apiConfig";
 import { getStoredSession } from "./authSession";
 import { useLanguage } from "./i18n";
+import { parseBackendUtcDate } from "./timeUtils";
 import { VoiceCommentField } from "./voiceToText";
 
 export type ReportClassification = "AUTHORISED" | "UNAUTHORISED";
@@ -153,6 +154,22 @@ export function submitSecurityReport(payload: {
   });
 }
 
+export function submitDirectActionReport(payload: {
+  classification?: ReportClassification;
+  person_name?: string;
+  mobile_number?: string;
+  register_number?: string;
+  location_block?: string;
+  action_taken: string;
+  notes?: string;
+  client_submission_id?: string;
+}): Promise<SecurityReport> {
+  return apiRequest<SecurityReport>("/api/v1/reports/action-report", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function recordMaintenanceAction(reportId: string, comments: string): Promise<SecurityReport> {
   return apiRequest<SecurityReport>(`/api/v1/reports/${encodeURIComponent(reportId)}/maintenance`, {
     method: "POST",
@@ -183,8 +200,8 @@ export function revokeSecurityReport(reportId: string, reason: string): Promise<
 
 export function formatReportTimestamp(iso?: string | null): string {
   if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso.replace("T", " ").slice(0, 19);
+  const date = parseBackendUtcDate(iso);
+  if (!date) return iso.replace("T", " ").slice(0, 19);
   return date.toLocaleString(undefined, {
     year: "numeric",
     month: "short",
@@ -570,7 +587,7 @@ export function ReportFormModal({
                       </div>
                       {Object.entries(activeAuthRecord.authorisation_details || {}).map(([key, val]) => {
                         if (val === null || val === undefined || val === "") return null;
-                        if (key === "register_number") return null;
+                        if (key === "register_number" || key === "authorisation_status") return null;
                         return (
                           <div key={key}>
                             <dt>{formatAuthDetailLabel(key)}</dt>
@@ -758,7 +775,7 @@ export function ReportDetailModal({
               <h4>{tr("Authorisation Details", "அங்கீகார விவரங்கள்")}</h4>
               <dl className="report-kv-grid">
                 {Object.entries(report.authorisation_details).map(([k, v]) => {
-                  if (v === null || v === undefined || v === "" || k === "register_number") return null;
+                  if (v === null || v === undefined || v === "" || k === "register_number" || k === "authorisation_status") return null;
                   return (
                     <div key={k}>
                       <dt>{formatAuthDetailLabel(k)}</dt>
@@ -788,11 +805,15 @@ export function ReportDetailModal({
           )}
 
           {report.supervisor_comments && (
-            <div className="report-section-box report-box-blue">
-              <h4>{tr("Supervisor Escalation Comments", "மேற்பார்வையாளர் மேல்முறையீட்டு கருத்துகள்")}</h4>
+            <div className={`report-section-box ${report.status === "ACTION TAKEN" && !report.cso_comments ? "report-box-green" : "report-box-blue"}`}>
+              <h4>
+                {report.status === "ACTION TAKEN" && !report.cso_comments
+                  ? tr("Supervisor Action Taken", "மேற்பார்வையாளர் எடுத்த நடவடிக்கை")
+                  : tr("Supervisor Escalation Comments", "மேற்பார்வையாளர் மேல்முறையீட்டு கருத்துகள்")}
+              </h4>
               <p className="report-comment-text">{report.supervisor_comments}</p>
               <small>
-                {report.supervisor_name} ({report.supervisor_id}) · {formatReportTimestamp(report.escalated_at)}
+                {report.supervisor_name} ({report.supervisor_id}) · {formatReportTimestamp(report.escalated_at || report.action_taken_at)}
               </small>
             </div>
           )}
@@ -814,27 +835,6 @@ export function ReportDetailModal({
               <small>
                 {report.revoked_by_name} ({report.revoked_by_role?.toUpperCase()}) · {formatReportTimestamp(report.revoked_at)}
               </small>
-            </div>
-          )}
-
-          {report.history && report.history.length > 0 && (
-            <div className="report-section-box">
-              <h4>{tr("Report Audit History", "அறிக்கை தணிக்கை வரலாறு")}</h4>
-              <ul className="report-history-list">
-                {report.history.map((entry) => (
-                  <li key={entry.id}>
-                    <div className="report-history-top">
-                      <strong>{entry.action_type}</strong>
-                      <span>{formatReportTimestamp(entry.action_timestamp)}</span>
-                    </div>
-                    <p>{entry.comments}</p>
-                    <small>
-                      {entry.actor_name} ({entry.actor_role.toUpperCase()})
-                      {entry.previous_status ? ` · ${entry.previous_status} -> ${entry.new_status}` : ` · ${entry.new_status}`}
-                    </small>
-                  </li>
-                ))}
-              </ul>
             </div>
           )}
 
@@ -1023,8 +1023,9 @@ export function ReportAlertCard({
   const isClosed = report.status === "REVOKED" || report.status === "ACTION TAKEN";
   const tone = reportStatusTone(report.status);
   const previewText =
-    report.security_comments?.trim() ||
+    report.cso_comments?.trim() ||
     report.supervisor_comments?.trim() ||
+    report.security_comments?.trim() ||
     report.maintenance_comments?.trim() ||
     tr("Direct restriction sent to Supervisor", "மேற்பார்வையாளருக்கு நேரடியாக அனுப்பப்பட்ட கட்டுப்பாடு");
 
@@ -1065,5 +1066,234 @@ export function ReportAlertCard({
         </div>
       </div>
     </article>
+  );
+}
+
+export function ActionReportModal({
+  isOpen,
+  onClose,
+  role,
+  initialClassification = "UNAUTHORISED",
+  initialPersonName = "",
+  initialRegisterNumber = "",
+  initialMobileNumber = "",
+  defaultLocation = "Institution B Campus",
+  capturedPhoto,
+  onSubmitted,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  role: "cso" | "supervisor";
+  initialClassification?: ReportClassification;
+  initialPersonName?: string;
+  initialRegisterNumber?: string;
+  initialMobileNumber?: string;
+  defaultLocation?: string;
+  capturedPhoto?: string | null;
+  onSubmitted?: (report: SecurityReport) => void;
+}) {
+  const { tr } = useLanguage();
+  const [personName, setPersonName] = useState(initialPersonName);
+  const [registerNumber, setRegisterNumber] = useState(initialRegisterNumber);
+  const [mobileNumber, setMobileNumber] = useState(initialMobileNumber);
+  const [locationBlock, setLocationBlock] = useState(defaultLocation);
+  const [actionTaken, setActionTaken] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savedReport, setSavedReport] = useState<SecurityReport | null>(null);
+  const [submissionId, setSubmissionId] = useState(generateClientSubmissionId);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setPersonName(initialPersonName);
+    setRegisterNumber(initialRegisterNumber);
+    setMobileNumber(initialMobileNumber);
+    setLocationBlock(defaultLocation);
+    setActionTaken("");
+    setSubmitError("");
+    setIsSubmitting(false);
+    setSavedReport(null);
+    setSubmissionId(generateClientSubmissionId());
+  }, [isOpen, initialPersonName, initialRegisterNumber, initialMobileNumber, defaultLocation]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+    const cleanedAction = actionTaken.trim();
+    if (!cleanedAction) {
+      setSubmitError(tr("Please enter the action taken before submitting.", "சமர்ப்பிக்கும் முன் எடுத்த நடவடிக்கையை உள்ளிடவும்."));
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError("");
+    try {
+      const created = await submitDirectActionReport({
+        classification: initialClassification,
+        person_name: personName.trim() || "Campus Incident / General",
+        register_number: registerNumber.trim() || undefined,
+        mobile_number: mobileNumber.trim() || "Not provided",
+        location_block: locationBlock.trim() || defaultLocation,
+        action_taken: cleanedAction,
+        client_submission_id: submissionId,
+      });
+      setSavedReport(created);
+      onSubmitted?.(created);
+    } catch (err: any) {
+      setSubmitError(err?.message || tr("Failed to store action report.", "நடவடிக்கை அறிக்கையை சேமிக்க முடியவில்லை."));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="dialog-backdrop report-modal-backdrop" role="presentation" onClick={() => !isSubmitting && onClose()}>
+      <section
+        className="dialog-card report-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="action-report-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="report-modal-header">
+          <div className="report-modal-title-group">
+            <span className="report-modal-icon">
+              <FileText size={18} />
+            </span>
+            <div>
+              <h3 id="action-report-modal-title">{tr("Action Report", "நடவடிக்கை அறிக்கை")}</h3>
+              <p>
+                {role === "cso"
+                  ? tr("CSO Action Taken Record", "CSO எடுத்த நடவடிக்கை பதிவு")
+                  : tr("Campus Supervisor Action Taken Record", "வளாக மேற்பார்வையாளர் எடுத்த நடவடிக்கை பதிவு")}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="report-modal-close"
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label={tr("Close", "மூடு")}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {savedReport ? (
+          <div className="report-submit-success">
+            <div className="report-success-banner">
+              <CheckCircle2 size={24} />
+              <div>
+                <strong>{tr("Action Taken Stored", "எடுத்த நடவடிக்கை சேமிக்கப்பட்டது")}</strong>
+                <p>{tr("Your action report has been saved to the system records.", "உங்கள் நடவடிக்கை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")}</p>
+              </div>
+            </div>
+            <dl className="report-kv-grid">
+              <div>
+                <dt>{tr("Report ID", "அறிக்கை எண்")}</dt>
+                <dd><strong>{savedReport.report_id}</strong></dd>
+              </div>
+              <div>
+                <dt>{tr("Status", "நிலை")}</dt>
+                <dd><span className="status green">{savedReport.status}</span></dd>
+              </div>
+              <div>
+                <dt>{tr("Person / Subject", "நபர் / பொருள்")}</dt>
+                <dd>{savedReport.person_name}</dd>
+              </div>
+              <div>
+                <dt>{tr("Location", "இடம்")}</dt>
+                <dd>{savedReport.location_block}</dd>
+              </div>
+              <div className="full-span">
+                <dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt>
+                <dd>{savedReport.cso_comments || savedReport.supervisor_comments}</dd>
+              </div>
+            </dl>
+            <div className="dialog-actions">
+              <button type="button" className="btn btn-primary" onClick={onClose}>
+                {tr("Done", "முடிந்தது")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="report-form-body">
+            {capturedPhoto && (
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 10px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+                <img src={capturedPhoto} alt="Captured" style={{ width: "44px", height: "44px", borderRadius: "8px", objectFit: "cover" }} />
+                <div style={{ fontSize: "12px", color: "#334155" }}>
+                  <strong style={{ display: "block" }}>{tr("Captured photo attached", "எடுக்கப்பட்ட புகைப்படம் இணைக்கப்பட்டது")}</strong>
+                  <span>{initialPersonName || tr("Scanned subject", "ஸ்கேன் செய்யப்பட்ட நபர்")}</span>
+                </div>
+              </div>
+            )}
+            <div className="report-fields-stack">
+              <label className="field">
+                <span>{tr("Person / Subject Name", "நபர் / பொருள் பெயர்")}</span>
+                <input
+                  type="text"
+                  value={personName}
+                  onChange={(e) => setPersonName(e.target.value)}
+                  placeholder={tr("Enter name or incident subject (optional)", "பெயர் அல்லது சம்பவ தலைப்பு (விருப்பம்)")}
+                />
+              </label>
+              <div className="two-fields">
+                <label className="field">
+                  <span>{tr("Register No / ID", "பதிவு எண் / ID")}</span>
+                  <input
+                    type="text"
+                    value={registerNumber}
+                    onChange={(e) => setRegisterNumber(e.target.value)}
+                    placeholder={tr("Optional", "விருப்பம்")}
+                  />
+                </label>
+                <label className="field">
+                  <span>{tr("Location / Gate", "இடம் / வாயில்")}</span>
+                  <input
+                    type="text"
+                    value={locationBlock}
+                    onChange={(e) => setLocationBlock(e.target.value)}
+                    placeholder="Institution B Campus"
+                  />
+                </label>
+              </div>
+              <label className="field">
+                <span>{tr("Action Taken", "எடுத்த நடவடிக்கை")} *</span>
+                <textarea
+                  rows={4}
+                  value={actionTaken}
+                  onChange={(e) => {
+                    setActionTaken(e.target.value);
+                    if (e.target.value.trim()) setSubmitError("");
+                  }}
+                  placeholder={tr("Enter the action taken details...", "எடுத்த நடவடிக்கையின் விவரங்களை உள்ளிடவும்...")}
+                  required
+                />
+              </label>
+            </div>
+
+            {submitError && (
+              <div className="report-error-banner">
+                <AlertTriangle size={15} />
+                <span>{submitError}</span>
+              </div>
+            )}
+
+            <div className="dialog-actions">
+              <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>
+                {tr("Cancel", "ரத்து செய்")}
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                <Send size={15} />
+                {isSubmitting ? tr("Submitting...", "சமர்ப்பிக்கப்படுகிறது...") : tr("Submit Action Report", "நடவடிக்கை அறிக்கை சமர்ப்பி")}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+    </div>
   );
 }

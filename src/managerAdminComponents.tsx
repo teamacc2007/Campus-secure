@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { API_BASE_URL } from "./apiConfig";
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
+import { nowLocalAuditTimestamps } from "./timeUtils";
 import {
   AlertTriangle,
   Building2,
@@ -70,7 +71,8 @@ export type AuditLogItem = {
     | "Request Sent to Admin"
     | "Request Viewed by Admin"
     | "Admin Reply Sent"
-    | "Notification Delivered";
+    | "Notification Delivered"
+    | "Action Report Submitted";
   institution: string;
   block?: string;
   actionDetails: string;
@@ -410,13 +412,12 @@ export function ManualAddStudent({
         photo: finalPhoto,
       };
 
-      const now = new Date();
-      const timeStr = now.toISOString().replace("T", " ").slice(0, 19);
+      const { timestamp: timeStr, dateTime: isoDateTime } = nowLocalAuditTimestamps();
 
       const auditLog: AuditLogItem = {
         id: `AUD-ADD-${Date.now()}`,
         timestamp: timeStr,
-        dateTime: now.toISOString(),
+        dateTime: isoDateTime,
         editedBy: editorName,
         editorRole,
         action: "Student Added",
@@ -1057,8 +1058,7 @@ export function ManagerStudentDirectory({
       location: draft.residentialLocation || draft.location,
     };
 
-    const now = new Date();
-    const timeStr = now.toISOString().replace("T", " ").slice(0, 19);
+    const { timestamp: timeStr, dateTime: isoDateTime } = nowLocalAuditTimestamps();
 
     const studentLabel = `${updatedStudent.name} (${updatedStudent.registerNumber})`;
     const singleLineAction =
@@ -1071,7 +1071,7 @@ export function ManagerStudentDirectory({
     const auditLog: AuditLogItem = {
       id: `AUD-EDIT-${Date.now()}`,
       timestamp: timeStr,
-      dateTime: now.toISOString(),
+      dateTime: isoDateTime,
       editedBy: editorName,
       editorRole,
       action: "Student Details Updated",
@@ -2361,13 +2361,12 @@ export function AdminBulkStudentImport({
       clearInterval(interval);
       setTrainProgress(100);
 
-      const now = new Date();
-      const timeStr = now.toISOString().replace("T", " ").slice(0, 19);
+      const { timestamp: timeStr, dateTime: isoDateTime } = nowLocalAuditTimestamps();
 
       const auditLog: AuditLogItem = {
         id: `AUD-BULK-${Date.now()}`,
         timestamp: timeStr,
-        dateTime: now.toISOString(),
+        dateTime: isoDateTime,
         editedBy: "Avery Williams",
         editorRole: "Super admin",
         action: "Bulk Students Imported",
@@ -2614,6 +2613,17 @@ export function AdminBulkStudentImport({
 type HideableAuditColumn = "editedBy" | "institution" | "actionDetails" | "comments";
 
 function formatAuditDateParts(timestamp?: string, dateTime?: string): { date: string; time: string; full: string } {
+  const dtRaw = (dateTime || "").trim();
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(dtRaw)) {
+    const parsedUtc = new Date(dtRaw);
+    if (!Number.isNaN(parsedUtc.getTime())) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const date = `${pad(parsedUtc.getDate())}/${pad(parsedUtc.getMonth() + 1)}/${parsedUtc.getFullYear()}`;
+      const time = `${pad(parsedUtc.getHours())}:${pad(parsedUtc.getMinutes())}`;
+      const full = `${date} ${time}:${pad(parsedUtc.getSeconds())}`;
+      return { date, time, full };
+    }
+  }
   const raw = (timestamp || dateTime || "").trim();
   const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2}))?)?/);
   if (isoMatch) {
@@ -2788,6 +2798,7 @@ export function AuditLogsTable({
                 <option>Request Viewed by Admin</option>
                 <option>Admin Reply Sent</option>
                 <option>Notification Delivered</option>
+                <option>Action Report Submitted</option>
               </select>
             </div>
           </div>

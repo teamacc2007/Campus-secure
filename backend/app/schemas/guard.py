@@ -20,6 +20,7 @@ class GuardCreate(GuardBase):
 
 
 class GuardUpdate(BaseModel):
+    guard_code: Optional[str] = None
     name: Optional[str] = None
     phone: Optional[str] = None
     current_gate: Optional[str] = None
@@ -48,6 +49,14 @@ class SupervisorBase(BaseModel):
 
 class SupervisorCreate(SupervisorBase):
     pass
+
+
+class SupervisorUpdate(BaseModel):
+    supervisor_code: Optional[str] = None
+    name: Optional[str] = None
+    department: Optional[str] = None
+    assigned_zone: Optional[str] = None
+    phone: Optional[str] = None
 
 
 class SupervisorOut(SupervisorBase):
