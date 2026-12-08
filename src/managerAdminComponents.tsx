@@ -1298,10 +1298,13 @@ export function ManagerStudentDirectory({
               disabled={deptFilter === "All" && yearFilter === "All" && !query}
               title="Reset Department and Year filters"
               style={{
+                width: "auto",
+                minHeight: "36px",
                 height: "36px",
                 padding: "0 14px",
                 fontSize: "12px",
                 fontWeight: "600",
+                borderRadius: "8px",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "6px",
@@ -1401,7 +1404,7 @@ export function ManagerStudentDirectory({
                       type="button"
                       className="btn secondary"
                       onClick={handleResetFilters}
-                      style={{ marginTop: "12px", padding: "4px 12px", fontSize: "12px" }}
+                      style={{ width: "auto", minHeight: "34px", marginTop: "12px", padding: "0 14px", fontSize: "12px", borderRadius: "8px" }}
                     >
                       Reset Filters
                     </button>
@@ -1525,12 +1528,14 @@ export function ManagerStudentDirectory({
                           type="button"
                           className="btn secondary"
                           style={{
+                            width: "auto",
+                            minHeight: "32px",
                             padding: "4px 10px",
                             fontSize: "12px",
                             display: "inline-flex",
                             alignItems: "center",
                             gap: "4px",
-                            borderRadius: "6px",
+                            borderRadius: "8px",
                             cursor: "pointer",
                           }}
                           onClick={() => startEdit(student)}
@@ -2531,7 +2536,7 @@ export function AdminBulkStudentImport({
             </div>
 
             <div className="audit-table-wrap">
-              <table className="audit-table" style={{ width: "680px" }}>
+              <table className="audit-table" style={{ width: "100%", minWidth: "660px" }}>
                 <thead>
                   <tr>
                     <th>Photo</th>
