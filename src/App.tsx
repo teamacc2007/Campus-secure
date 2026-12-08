@@ -1154,6 +1154,18 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
   </>;
 }
 
+function extractCandidateScores(rawScores?: Record<string, unknown> | null): Record<string, number> | null {
+  if (!rawScores) return null;
+  const parsed: Record<string, number> = {};
+  for (const [key, val] of Object.entries(rawScores)) {
+    const num = Number(val);
+    if (!Number.isNaN(num)) {
+      parsed[key] = Math.round(num * 10) / 10;
+    }
+  }
+  return Object.keys(parsed).length > 0 ? parsed : null;
+}
+
 function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) => void; completeScan: (capturedImage: string | null, matchResult?: StudentMatch | null, scores?: Record<string, number> | null) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso"; logs?: LogRecord[] }) {
   const { tr } = useLanguage();
   const [scanning, setScanning] = useState(false);
@@ -1317,12 +1329,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
               });
               if (resp.ok) {
                 const data = await resp.json();
-                if (data.candidate_scores) {
-                  evalScores = {};
-                  for (const [key, val] of Object.entries(data.candidate_scores)) {
-                    evalScores[key] = Math.round(Number(val));
-                  }
-                }
+                evalScores = extractCandidateScores(data.candidate_scores);
                 if (!data.is_recognized && data.snapshot_url) {
                   capturedDataUrl = data.snapshot_url;
                 }
@@ -1442,12 +1449,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
             });
             if (resp.ok) {
               const data = await resp.json();
-              if (data.candidate_scores) {
-                scores = {};
-                for (const [key, val] of Object.entries(data.candidate_scores)) {
-                  scores[key] = Math.round(Number(val));
-                }
-              }
+              scores = extractCandidateScores(data.candidate_scores);
               if (data.is_recognized && data.matched_person && data.verification_status === "Authorized") {
                 const mp = data.matched_person;
                 const reg = (mp.identifier || "").toUpperCase();
@@ -2085,6 +2087,13 @@ function UnrecognizedResult({
     .sort((a, b) => b.similarity - a.similarity);
 
   const visibleMatches = candidateList;
+  const maxSimilarityScore = biometricScores
+    ? Object.values(biometricScores).reduce((max, val) => {
+        const num = Number(val);
+        return !Number.isNaN(num) && num > max ? num : max;
+      }, 0)
+    : 0;
+  const allowRegisterNumberVerification = maxSimilarityScore > 70;
 
   const verify = async () => {
     const success = await verifyRegister(registerNumber);
@@ -2136,7 +2145,11 @@ function UnrecognizedResult({
   }
 
   return <>
-    <TopBar title={tr("Face not recognized", "முகம் அடையாளம் காணப்படவில்லை")} subtitle={tr("Verify with register number", "பதிவு எண் மூலம் சரிபார்க்கவும்")} back={() => go("scan")} />
+    <TopBar
+      title={tr("Face not recognized", "முகம் அடையாளம் காணப்படவில்லை")}
+      subtitle={allowRegisterNumberVerification ? tr("Verify with register number", "பதிவு எண் மூலம் சரிபார்க்கவும்") : tr("Identity verification", "அடையாளச் சரிபார்ப்பு")}
+      back={() => go("scan")}
+    />
     <div className="page-content">
       <div className="unrecognized-hero">
         <div className="captured-photo unknown-capture">
@@ -2186,28 +2199,34 @@ function UnrecognizedResult({
                     <div><dt>{tr("Department", "துறை")}</dt><dd>{match.department}</dd></div>
                     <div><dt>{tr("Year", "ஆண்டு")}</dt><dd>{match.year}</dd></div>
                   </dl>
-                  <Button variant="secondary" icon={<IdCard size={16} />} onClick={() => { setRegisterNumber(match.registerNumber); setNotVerified(false); }}>{tr("Use this register number", "இந்த பதிவு எண்ணைப் பயன்படுத்து")}</Button>
+                  {match.similarity > 70 && (
+                    <Button variant="secondary" icon={<IdCard size={16} />} onClick={() => { setRegisterNumber(match.registerNumber); setNotVerified(false); }}>{tr("Use this register number", "இந்த பதிவு எண்ணைப் பயன்படுத்து")}</Button>
+                  )}
                 </div>}
               </article>;
             })}
           </div>
         )}
       </section>
-      <form className="register-verify-card" onSubmit={(event) => { event.preventDefault(); verify(); }}>
-        <label className="field">
-          <span>{tr("Register number", "பதிவு எண்")}</span>
-          <VoiceCommentField
-            fieldId="unrecognized-register-number"
-            as="input"
-            autoCapitalize="characters"
-            value={registerNumber}
-            onChangeValue={(val) => { setRegisterNumber(val); setNotVerified(false); }}
-            placeholder={tr("e.g. 23MED0412", "எ.கா. 23MED0412")}
-          />
-        </label>
-        <Button type="submit" icon={<IdCard size={17} />}>{tr("Verify register number", "பதிவு எண்ணைச் சரிபார்")}</Button>
-      </form>
-      {notVerified && <section className="unverified-card"><div><ShieldAlert size={21} /></div><div><span>{tr("UNAUTHORIZED PERSON", "அனுமதியற்ற நபர்")}</span><strong>{tr("Register number not verified", "பதிவு எண் சரிபார்க்கப்படவில்லை")}</strong><p>{tr("No active campus identity was found. Do not permit entry.", "செயலில் உள்ள வளாக அடையாளம் காணப்படவில்லை. நுழைவை அனுமதிக்க வேண்டாம்.")}</p></div></section>}
+      {allowRegisterNumberVerification && (
+        <>
+          <form className="register-verify-card" onSubmit={(event) => { event.preventDefault(); verify(); }}>
+            <label className="field">
+              <span>{tr("Register number", "பதிவு எண்")}</span>
+              <VoiceCommentField
+                fieldId="unrecognized-register-number"
+                as="input"
+                autoCapitalize="characters"
+                value={registerNumber}
+                onChangeValue={(val) => { setRegisterNumber(val); setNotVerified(false); }}
+                placeholder={tr("e.g. 23MED0412", "எ.கா. 23MED0412")}
+              />
+            </label>
+            <Button type="submit" icon={<IdCard size={17} />}>{tr("Verify register number", "பதிவு எண்ணைச் சரிபார்")}</Button>
+          </form>
+          {notVerified && <section className="unverified-card"><div><ShieldAlert size={21} /></div><div><span>{tr("UNAUTHORIZED PERSON", "அனுமதியற்ற நபர்")}</span><strong>{tr("Register number not verified", "பதிவு எண் சரிபார்க்கப்படவில்லை")}</strong><p>{tr("No active campus identity was found. Do not permit entry.", "செயலில் உள்ள வளாக அடையாளம் காணப்படவில்லை. நுழைவை அனுமதிக்க வேண்டாம்.")}</p></div></section>}
+        </>
+      )}
       <div className="unauthorized-action">
         <p>{tr("Can't verify this person?", "இந்த நபரைச் சரிபார்க்க முடியவில்லையா?")}</p>
         {role === "security" ? (
@@ -2357,7 +2376,7 @@ function UnrecognizedResult({
                   ? tr("Recording...", "பதிவு செய்யப்படுகிறது...")
                   : role === "supervisor"
                   ? tr("Unauthorized", "அனுமதியற்றவர்")
-                  : tr("Mark as unauthorized", "அனுமதியற்றவர் எனக் குறி")}
+                  : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
               </Button>
               <button
                 type="button"
@@ -2401,7 +2420,7 @@ function UnrecognizedResult({
             disabled={isRecording}
             icon={<ShieldAlert size={17} />}
           >
-            {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Mark as unauthorized", "அனுமதியற்றவர் எனக் குறி")}
+            {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
           </Button>
         )}
       </div>
@@ -2432,13 +2451,14 @@ function UnauthorizedForm({
   go: (screen: Screen) => void;
   role: "security" | "warden" | "staff" | "supervisor" | "cso";
   capturedPhoto: string | null;
-  onRecordEvent?: (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string) => void;
+  onRecordEvent?: (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string, purpose?: string) => void;
 }) {
   const { tr } = useLanguage();
   const [submitted, setSubmitted] = useState(false);
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [phoneError, setPhoneError] = useState("");
+  const [purposeOfVisit, setPurposeOfVisit] = useState("");
   const [notes, setNotes] = useState("");
 
   const handleSubmit = () => {
@@ -2457,7 +2477,7 @@ function UnauthorizedForm({
       return;
     }
     setPhoneError("");
-    if (onRecordEvent) onRecordEvent(capturedPhoto, notes.trim() || undefined, trimmedPhone, fullName.trim() || undefined);
+    if (onRecordEvent) onRecordEvent(capturedPhoto, notes.trim() || undefined, trimmedPhone, fullName.trim() || undefined, purposeOfVisit.trim() || undefined);
     setSubmitted(true);
   };
 
@@ -2501,6 +2521,16 @@ function UnauthorizedForm({
             placeholder={tr("Enter phone number", "தொலைபேசி எண்ணை உள்ளிடவும்")}
           />
           {phoneError && <small className="field-error" style={{ color: "#ef4444", fontSize: "12px", marginTop: "4px", display: "block" }}>{phoneError}</small>}
+        </label>
+        <label className="field">
+          <span>{tr("Purpose of Visit", "வருகைக்கான நோக்கம்")}</span>
+          <VoiceCommentField
+            fieldId={`unauthorized-purpose-${role}`}
+            as="input"
+            value={purposeOfVisit}
+            onChangeValue={setPurposeOfVisit}
+            placeholder={tr("Enter purpose of visit", "வருகைக்கான நோக்கத்தை உள்ளிடவும்")}
+          />
         </label>
         <label className="field">
           <span>{role === "cso" ? "CSO notes" : role === "warden" ? tr("Warden notes", "காப்பாளர் குறிப்புகள்") : role === "staff" ? "Staff notes" : role === "supervisor" ? tr("Supervisor notes", "மேற்பார்வையாளர் குறிப்புகள்") : tr("Security notes", "பாதுகாப்பு குறிப்புகள்")}</span>
@@ -10021,7 +10051,7 @@ export default function App() {
     });
   };
 
-  const recordUnauthorizedEvent = (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string) => {
+  const recordUnauthorizedEvent = (photo: string | null, notes?: string, phoneNumber?: string, fullName?: string, purpose?: string) => {
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
     const dateStr = getLocalIsoDate(now);
@@ -10030,6 +10060,10 @@ export default function App() {
     const logId = `DEN-•••-${randNum}`;
     const personName = fullName?.trim() || "Unrecognized person";
     const initials = fullName?.trim() ? (fullName.trim().split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "UP") : "UP";
+    const combinedNotes = [
+      purpose?.trim() ? `Purpose of Visit: ${purpose.trim()}` : "",
+      notes?.trim() || "",
+    ].filter(Boolean).join(" · ");
 
     const newRecord: LogRecord = {
       initials: initials,
@@ -10049,7 +10083,7 @@ export default function App() {
       phoneNumber: phoneNumber,
       guard: role === "warden" ? roleMeta.warden.name : role === "staff" ? roleMeta.staff.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
       guardNumber: role === "warden" ? (roleMeta.warden.supervisorNumber || "WRD-B-0011") : role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "GRD-B-0017",
-      guardNotes: notes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
+      guardNotes: combinedNotes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
       entries: 1,
       decision: "Denied",
       photo: photo || undefined,
@@ -10070,7 +10104,7 @@ export default function App() {
       phone_number: phoneNumber,
       location_block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "All Institutions" : role === "supervisor" ? "Institution B Campus" : "Main Gate",
       guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
-      notes: notes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
+      notes: combinedNotes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
       image_base64: photo || null,
       log_id: logId,
     };
