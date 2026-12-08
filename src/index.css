@@ -2578,9 +2578,14 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   width: 100%;
 }
 
+.voice-input-container .voice-has-controls,
 .field .voice-input-container .voice-has-controls,
 .unauth-form-fields .voice-input-container .voice-has-controls {
   padding-right: 88px;
+}
+
+.voice-input-container input.voice-has-controls {
+  min-height: 42px;
 }
 
 .voice-input-container.is-listening input,

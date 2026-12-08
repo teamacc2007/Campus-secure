@@ -56,6 +56,22 @@ def ensure_accommodation_columns():
                     if rpt_cols and col_name not in rpt_cols:
                         conn.exec_driver_sql(f"ALTER TABLE reports ADD COLUMN {col_name} {col_type}")
 
+                guard_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(security_guards)").fetchall()}
+                for col_name, col_type in [
+                    ("institution", "VARCHAR(150) DEFAULT 'Institution B'"),
+                    ("is_active", "BOOLEAN DEFAULT 1"),
+                ]:
+                    if guard_cols and col_name not in guard_cols:
+                        conn.exec_driver_sql(f"ALTER TABLE security_guards ADD COLUMN {col_name} {col_type}")
+
+                sup_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(supervisors)").fetchall()}
+                for col_name, col_type in [
+                    ("institution", "VARCHAR(150) DEFAULT 'Institution B'"),
+                    ("is_active", "BOOLEAN DEFAULT 1"),
+                ]:
+                    if sup_cols and col_name not in sup_cols:
+                        conn.exec_driver_sql(f"ALTER TABLE supervisors ADD COLUMN {col_name} {col_type}")
+
                 phone_seeds = {
                     "23MED0412": "+91 98765 12041",
                     "23AHS0185": "+91 98765 12185",
@@ -143,6 +159,7 @@ def seed_default_users_if_empty():
             created = 0
             hp = get_password_hash("12345")
             for u_name, f_name, r, em, ph in demo_users:
+                user_inst_id = None if r in ("admin", "cso") else inst.id
                 if u_name not in existing_users:
                     u = User(
                         username=u_name,
@@ -151,11 +168,15 @@ def seed_default_users_if_empty():
                         email=em,
                         phone=ph,
                         hashed_password=hp,
-                        institution_id=inst.id,
+                        institution_id=user_inst_id,
                         is_active=True,
                     )
                     db.add(u)
                     created += 1
+                elif r == "cso" and existing_users[u_name].institution_id is not None:
+                    # Single CSO covers all institutions (not bound to one institution)
+                    existing_users[u_name].institution_id = None
+                    db.commit()
             if created > 0:
                 db.commit()
                 print(f"[Seed] Created {created} default role accounts.")

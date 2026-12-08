@@ -248,13 +248,17 @@ def get_supervisor_unauthorized_records(
     elif supervisor_id:
         effective_sup_id = supervisor_id
 
-    assigned_guards = (
-        db.query(SecurityGuard)
-        .filter(SecurityGuard.assigned_supervisor_id == effective_sup_id)
-        .all()
-    )
-    if not assigned_guards:
+    is_global_reviewer = bool(current_user and current_user.role in ("admin", "cso") and supervisor_id is None)
+    if is_global_reviewer:
         assigned_guards = db.query(SecurityGuard).all()
+    else:
+        assigned_guards = (
+            db.query(SecurityGuard)
+            .filter(SecurityGuard.assigned_supervisor_id == effective_sup_id)
+            .all()
+        )
+        if not assigned_guards:
+            assigned_guards = db.query(SecurityGuard).all()
 
     assigned_guard_ids = {g.id for g in assigned_guards}
     assigned_guard_names = {g.name for g in assigned_guards}
@@ -291,7 +295,7 @@ def get_supervisor_unauthorized_records(
         matched_target_name = matched_guard.name if matched_guard else clean_name
         matched_target_id = matched_guard.id if matched_guard else guard_name_to_id.get(clean_name)
         q = q.filter((AccessLog.guard_name == matched_target_name) | (AccessLog.guard_id == matched_target_id))
-    else:
+    elif not is_global_reviewer:
         q = q.filter(
             (AccessLog.guard_id.in_(assigned_guard_ids))
             | (AccessLog.guard_name.in_(assigned_guard_names))

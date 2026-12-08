@@ -898,7 +898,9 @@ export function ManagerStudentDirectory({
   allowAddStudent?: boolean;
 }) {
   const canAddStudent = allowAddStudent ?? editorRole !== "CSO";
+  const isCsoAllInstitutions = editorRole === "CSO";
   const [query, setQuery] = useState("");
+  const [institutionFilter, setInstitutionFilter] = useState("All");
   const [deptFilter, setDeptFilter] = useState("All");
   const [yearFilter, setYearFilter] = useState("All");
   const [editingStudent, setEditingStudent] = useState<StudentMatch | null>(null);
@@ -920,9 +922,17 @@ export function ManagerStudentDirectory({
   // Dynamically fetch students from backend database API
   useEffect(() => {
     let active = true;
+    const mapInstitutionLabel = (instId?: number | null) => {
+      if (instId === 2) return "Institution A";
+      if (instId === 3) return "Institution C";
+      return "SRM GROUP OF INSTITUTIONS TRICHY";
+    };
     const fetchDbStudents = async () => {
       try {
-        const resp = await fetch(`${API_BASE_URL}/api/v1/students/?institution_id=1`);
+        const url = isCsoAllInstitutions
+          ? `${API_BASE_URL}/api/v1/students/?limit=500`
+          : `${API_BASE_URL}/api/v1/students/?institution_id=1`;
+        const resp = await fetch(url);
         if (resp.ok && active) {
           const data = await resp.json();
           if (Array.isArray(data)) {
@@ -934,7 +944,7 @@ export function ManagerStudentDirectory({
               department: item.department,
               year: item.year_roman || "I Year",
               batch: item.batch,
-              institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+              institute: mapInstitutionLabel(item.institution_id),
               similarity: 100,
               accommodationType: (item.residence_type === "PG" ? "PG" : item.residence_type?.toLowerCase().includes("hostel") ? "Hosteller" : "Day Scholar") as any,
               hostelName: item.hostel_name,
@@ -959,19 +969,31 @@ export function ManagerStudentDirectory({
     return () => {
       active = false;
     };
-  }, []);
+  }, [isCsoAllInstitutions]);
 
   const institutionStudents = useMemo(() => {
-    const propStudents = students.filter(s =>
-      (s.institute || "").toLowerCase().includes("trichy") || (s.institute || "").toLowerCase().includes("institution b")
-    );
+    const propStudents = isCsoAllInstitutions
+      ? students
+      : students.filter(s =>
+          (s.institute || "").toLowerCase().includes("trichy") || (s.institute || "").toLowerCase().includes("institution b")
+        );
     const map = new Map<string, StudentMatch>();
     // First seed with backend database students
     dbStudents.forEach(s => map.set(s.registerNumber, s));
     // Overlay props students (which include any recently added/edited students)
     propStudents.forEach(s => map.set(s.registerNumber, s));
     return Array.from(map.values());
-  }, [students, dbStudents]);
+  }, [students, dbStudents, isCsoAllInstitutions]);
+
+  const availableInstitutions = useMemo(() => {
+    const set = new Set<string>();
+    institutionStudents.forEach(s => {
+      if (s.institute && s.institute.trim()) {
+        set.add(s.institute.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [institutionStudents]);
 
   // Dynamically load available departments from existing database / students
   const availableDepartments = useMemo(() => {
@@ -1018,11 +1040,17 @@ export function ManagerStudentDirectory({
         yearFilter === "All" ||
         normYear.toLowerCase() === yearFilter.toLowerCase();
 
-      return matchQuery && matchDept && matchYear;
+      const matchInstitution =
+        !isCsoAllInstitutions ||
+        institutionFilter === "All" ||
+        (s.institute || "").trim().toLowerCase() === institutionFilter.trim().toLowerCase();
+
+      return matchQuery && matchDept && matchYear && matchInstitution;
     });
-  }, [institutionStudents, query, deptFilter, yearFilter]);
+  }, [institutionStudents, query, deptFilter, yearFilter, institutionFilter, isCsoAllInstitutions]);
 
   const handleResetFilters = () => {
+    setInstitutionFilter("All");
     setDeptFilter("All");
     setYearFilter("All");
     setQuery("");
@@ -1169,8 +1197,8 @@ export function ManagerStudentDirectory({
           <ChevronRight style={{ transform: "rotate(180deg)" }} size={20} />
         </button>
         <div>
-          <h1>Institution Students</h1>
-          <p>SRM GROUP OF INSTITUTIONS TRICHY</p>
+          <h1>{isCsoAllInstitutions ? "Campus Students" : "Institution Students"}</h1>
+          <p>{isCsoAllInstitutions ? "All Institutions" : "SRM GROUP OF INSTITUTIONS TRICHY"}</p>
         </div>
         <div className="header-actions" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           <button
@@ -1221,6 +1249,49 @@ export function ManagerStudentDirectory({
             boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
           }}
         >
+          {isCsoAllInstitutions && (
+            <div style={{ flex: "1 1 200px", minWidth: "170px", display: "flex", flexDirection: "column", gap: "5px" }}>
+              <label
+                htmlFor="student-institution-filter"
+                style={{
+                  fontSize: "11px",
+                  fontWeight: "700",
+                  color: "#475569",
+                  letterSpacing: "0.5px",
+                  textTransform: "uppercase",
+                }}
+              >
+                Institution
+              </label>
+              <select
+                id="student-institution-filter"
+                aria-label="Institution"
+                value={institutionFilter}
+                onChange={e => setInstitutionFilter(e.target.value)}
+                style={{
+                  height: "36px",
+                  padding: "0 10px",
+                  borderRadius: "6px",
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#fff",
+                  fontSize: "13px",
+                  color: "#1e293b",
+                  fontWeight: institutionFilter !== "All" ? "600" : "400",
+                  outline: "none",
+                  cursor: "pointer",
+                  width: "100%",
+                }}
+              >
+                <option value="All">All Institutions ({availableInstitutions.length})</option>
+                {availableInstitutions.map(inst => (
+                  <option key={inst} value={inst}>
+                    {inst}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Department Filter */}
           <div style={{ flex: "1 1 220px", minWidth: "190px", display: "flex", flexDirection: "column", gap: "5px" }}>
             <label
@@ -1311,8 +1382,8 @@ export function ManagerStudentDirectory({
               type="button"
               className="btn secondary"
               onClick={handleResetFilters}
-              disabled={deptFilter === "All" && yearFilter === "All" && !query}
-              title="Reset Department and Year filters"
+              disabled={institutionFilter === "All" && deptFilter === "All" && yearFilter === "All" && !query}
+              title="Reset filters"
               style={{
                 width: "auto",
                 minHeight: "36px",
@@ -1324,8 +1395,8 @@ export function ManagerStudentDirectory({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "6px",
-                cursor: (deptFilter === "All" && yearFilter === "All" && !query) ? "default" : "pointer",
-                opacity: (deptFilter === "All" && yearFilter === "All" && !query) ? 0.5 : 1,
+                cursor: (institutionFilter === "All" && deptFilter === "All" && yearFilter === "All" && !query) ? "default" : "pointer",
+                opacity: (institutionFilter === "All" && deptFilter === "All" && yearFilter === "All" && !query) ? 0.5 : 1,
               }}
             >
               <RotateCcw size={14} />

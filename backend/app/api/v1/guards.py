@@ -3,7 +3,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.guard import SecurityGuard, Supervisor
-from app.schemas.guard import GuardOut, GuardCreate, GuardUpdate, SupervisorOut, SupervisorCreate, SupervisorUpdate
+from app.schemas.guard import (
+    GuardOut,
+    GuardCreate,
+    GuardUpdate,
+    GuardBulkImportResponse,
+    SupervisorOut,
+    SupervisorCreate,
+    SupervisorUpdate,
+    SupervisorBulkImportResponse,
+)
 from app.api.deps import get_current_user, get_current_user_optional, require_roles
 from app.models.user import User
 
@@ -137,6 +146,86 @@ def create_supervisor(
     return supervisor
 
 
+@router.post("/bulk", response_model=GuardBulkImportResponse)
+def bulk_create_guards(
+    records: List[GuardCreate],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
+):
+    existing_codes = {
+        row[0].strip().upper()
+        for row in db.query(SecurityGuard.guard_code).all()
+        if row[0]
+    }
+    created_objs: List[SecurityGuard] = []
+    skipped_codes: List[str] = []
+
+    for rec in records:
+        code = (rec.guard_code or "").strip()
+        if not code or code.upper() in existing_codes:
+            if code:
+                skipped_codes.append(code)
+            continue
+        existing_codes.add(code.upper())
+        payload = rec.model_dump()
+        payload["guard_code"] = code
+        guard = SecurityGuard(**payload)
+        db.add(guard)
+        created_objs.append(guard)
+
+    if created_objs:
+        db.commit()
+        for guard in created_objs:
+            db.refresh(guard)
+
+    return GuardBulkImportResponse(
+        created_count=len(created_objs),
+        skipped_count=len(skipped_codes),
+        skipped_codes=skipped_codes,
+        created_records=created_objs,
+    )
+
+
+@router.post("/supervisors/bulk", response_model=SupervisorBulkImportResponse)
+def bulk_create_supervisors(
+    records: List[SupervisorCreate],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
+):
+    existing_codes = {
+        row[0].strip().upper()
+        for row in db.query(Supervisor.supervisor_code).all()
+        if row[0]
+    }
+    created_objs: List[Supervisor] = []
+    skipped_codes: List[str] = []
+
+    for rec in records:
+        code = (rec.supervisor_code or "").strip()
+        if not code or code.upper() in existing_codes:
+            if code:
+                skipped_codes.append(code)
+            continue
+        existing_codes.add(code.upper())
+        payload = rec.model_dump()
+        payload["supervisor_code"] = code
+        sup = Supervisor(**payload)
+        db.add(sup)
+        created_objs.append(sup)
+
+    if created_objs:
+        db.commit()
+        for sup in created_objs:
+            db.refresh(sup)
+
+    return SupervisorBulkImportResponse(
+        created_count=len(created_objs),
+        skipped_count=len(skipped_codes),
+        skipped_codes=skipped_codes,
+        created_records=created_objs,
+    )
+
+
 @router.patch("/supervisors/{supervisor_id}", response_model=SupervisorOut)
 def update_supervisor(
     supervisor_id: int,
@@ -163,3 +252,83 @@ def update_supervisor(
     db.commit()
     db.refresh(supervisor)
     return supervisor
+
+
+@router.post("/bulk", response_model=GuardBulkImportResponse)
+def bulk_create_guards(
+    records: List[GuardCreate],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
+):
+    existing_codes = {
+        row[0].strip().upper()
+        for row in db.query(SecurityGuard.guard_code).all()
+        if row[0]
+    }
+    created_objs: List[SecurityGuard] = []
+    skipped_codes: List[str] = []
+
+    for rec in records:
+        code = (rec.guard_code or "").strip()
+        if not code or code.upper() in existing_codes:
+            if code:
+                skipped_codes.append(code)
+            continue
+        existing_codes.add(code.upper())
+        payload = rec.model_dump()
+        payload["guard_code"] = code
+        guard = SecurityGuard(**payload)
+        db.add(guard)
+        created_objs.append(guard)
+
+    if created_objs:
+        db.commit()
+        for guard in created_objs:
+            db.refresh(guard)
+
+    return GuardBulkImportResponse(
+        created_count=len(created_objs),
+        skipped_count=len(skipped_codes),
+        skipped_codes=skipped_codes,
+        created_records=created_objs,
+    )
+
+
+@router.post("/supervisors/bulk", response_model=SupervisorBulkImportResponse)
+def bulk_create_supervisors(
+    records: List[SupervisorCreate],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
+):
+    existing_codes = {
+        row[0].strip().upper()
+        for row in db.query(Supervisor.supervisor_code).all()
+        if row[0]
+    }
+    created_objs: List[Supervisor] = []
+    skipped_codes: List[str] = []
+
+    for rec in records:
+        code = (rec.supervisor_code or "").strip()
+        if not code or code.upper() in existing_codes:
+            if code:
+                skipped_codes.append(code)
+            continue
+        existing_codes.add(code.upper())
+        payload = rec.model_dump()
+        payload["supervisor_code"] = code
+        sup = Supervisor(**payload)
+        db.add(sup)
+        created_objs.append(sup)
+
+    if created_objs:
+        db.commit()
+        for sup in created_objs:
+            db.refresh(sup)
+
+    return SupervisorBulkImportResponse(
+        created_count=len(created_objs),
+        skipped_count=len(skipped_codes),
+        skipped_codes=skipped_codes,
+        created_records=created_objs,
+    )

@@ -12,7 +12,9 @@ class Supervisor(Base):
     name = Column(String(255), nullable=False)
     department = Column(String(150), default="Campus Security & Safety")
     assigned_zone = Column(String(150), default="Main Campus Zone")
+    institution = Column(String(150), default="Institution B")
     phone = Column(String(50), nullable=True)
+    is_active = Column(Boolean, default=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
@@ -26,11 +28,13 @@ class SecurityGuard(Base):
     guard_code = Column(String(50), unique=True, index=True, nullable=False)
     name = Column(String(255), nullable=False)
     phone = Column(String(50), nullable=False)
+    institution = Column(String(150), default="Institution B")
     current_gate = Column(String(100), default="Gate 1 Main Entrance")
     shift_name = Column(String(50), default="General Shift")
     shift_start = Column(String(20), default="08:00 AM")
     shift_end = Column(String(20), default="04:00 PM")
     status = Column(String(50), default="On Duty")  # On Duty, Off Duty, Break
+    is_active = Column(Boolean, default=True)
     assigned_supervisor_id = Column(Integer, ForeignKey("supervisors.id", ondelete="SET NULL"), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

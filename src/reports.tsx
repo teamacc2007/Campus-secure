@@ -508,20 +508,23 @@ export function ReportFormModal({
               <div className="report-fields-stack">
                 <label className="field">
                   <span>{tr("Person Name", "நபரின் பெயர்")} *</span>
-                  <input
-                    type="text"
+                  <VoiceCommentField
+                    fieldId="security-report-person-name"
+                    as="input"
                     value={personName}
-                    onChange={(e) => setPersonName(e.target.value)}
+                    onChangeValue={setPersonName}
                     placeholder={tr("Enter full name", "முழு பெயரை உள்ளிடவும்")}
                     required
                   />
                 </label>
                 <label className="field">
                   <span>{tr("Mobile Number", "கைபேசி எண்")} *</span>
-                  <input
-                    type="tel"
+                  <VoiceCommentField
+                    fieldId="security-report-mobile-number"
+                    as="input"
+                    inputType="tel"
                     value={mobileNumber}
-                    onChange={(e) => setMobileNumber(e.target.value)}
+                    onChangeValue={setMobileNumber}
                     placeholder={tr("e.g. +91 98765 43210", "எ.கா. +91 98765 43210")}
                     required
                   />
@@ -533,12 +536,13 @@ export function ReportFormModal({
                   <div className="report-lookup-row">
                     <label className="field" style={{ flex: 1 }}>
                       <span>{tr("Register Number / Staff ID", "பதிவு எண் / பணியாளர் ID")} *</span>
-                      <input
-                        type="text"
-                        value={registerInput}
-                        onChange={(e) => setRegisterInput(e.target.value)}
-                        placeholder={tr("e.g. 22MBBS041", "எ.கா. 22MBBS041")}
+                      <VoiceCommentField
+                        fieldId="security-report-register-lookup"
+                        as="input"
                         autoCapitalize="characters"
+                        value={registerInput}
+                        onChangeValue={setRegisterInput}
+                        placeholder={tr("e.g. 22MBBS041", "எ.கா. 22MBBS041")}
                       />
                     </label>
                     <button
@@ -885,32 +889,22 @@ export function ReportDetailModal({
                     : tr("Why is this report / restriction being revoked?", "இந்த அறிக்கை / கட்டுப்பாடு ஏன் ரத்து செய்யப்படுகிறது?")}{" "}
                   *
                 </span>
-                {actionMode === "action" ? (
-                  <textarea
-                    rows={3}
-                    value={actionText}
-                    onChange={(e) => {
-                      setActionText(e.target.value);
-                      if (e.target.value.trim()) setActionError("");
-                    }}
-                    placeholder={tr("Enter the action taken (manual typing only)...", "எடுத்த நடவடிக்கையை தட்டச்சு செய்யவும்...")}
-                  />
-                ) : (
-                  <VoiceCommentField
-                    fieldId={`report-action-voice-${report.report_id}-${actionMode}`}
-                    value={actionText}
-                    onChangeValue={(val) => {
-                      setActionText(val);
-                      if (val.trim()) setActionError("");
-                    }}
-                    rows={3}
-                    placeholder={
-                      actionMode === "revoke"
-                        ? tr("Enter mandatory revocation reason (English or தமிழ்)...", "ரத்து செய்வதற்கான காரணத்தை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
-                        : tr("Enter mandatory comments (English or தமிழ்)...", "கருத்துகளை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
-                    }
-                  />
-                )}
+                <VoiceCommentField
+                  fieldId={`report-action-voice-${report.report_id}-${actionMode}`}
+                  value={actionText}
+                  onChangeValue={(val) => {
+                    setActionText(val);
+                    if (val.trim()) setActionError("");
+                  }}
+                  rows={3}
+                  placeholder={
+                    actionMode === "revoke"
+                      ? tr("Enter mandatory revocation reason (English or தமிழ்)...", "ரத்து செய்வதற்கான காரணத்தை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
+                      : actionMode === "action"
+                      ? tr("Enter action taken (English or தமிழ் speech supported)...", "எடுத்த நடவடிக்கையை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம் பேசலாம்)...")
+                      : tr("Enter mandatory comments (English or தமிழ்)...", "கருத்துகளை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
+                  }
+                />
               </label>
               {actionError && (
                 <div className="report-error-banner">
@@ -1076,7 +1070,7 @@ export function ActionReportModal({
   initialPersonName = "",
   initialRegisterNumber = "",
   initialMobileNumber = "",
-  defaultLocation = "Institution B Campus",
+  defaultLocation = role === "cso" ? "All Institutions" : "Institution B Campus",
   capturedPhoto,
   onSubmitted,
 }: {
@@ -1242,41 +1236,46 @@ export function ActionReportModal({
             <div className="report-fields-stack">
               <label className="field">
                 <span>{tr("Person / Subject Name", "நபர் / பொருள் பெயர்")}</span>
-                <input
-                  type="text"
+                <VoiceCommentField
+                  fieldId={`action-report-person-${role}`}
+                  as="input"
                   value={personName}
-                  onChange={(e) => setPersonName(e.target.value)}
+                  onChangeValue={setPersonName}
                   placeholder={tr("Enter name or incident subject (optional)", "பெயர் அல்லது சம்பவ தலைப்பு (விருப்பம்)")}
                 />
               </label>
               <div className="two-fields">
                 <label className="field">
                   <span>{tr("Register No / ID", "பதிவு எண் / ID")}</span>
-                  <input
-                    type="text"
+                  <VoiceCommentField
+                    fieldId={`action-report-register-${role}`}
+                    as="input"
+                    autoCapitalize="characters"
                     value={registerNumber}
-                    onChange={(e) => setRegisterNumber(e.target.value)}
+                    onChangeValue={setRegisterNumber}
                     placeholder={tr("Optional", "விருப்பம்")}
                   />
                 </label>
                 <label className="field">
                   <span>{tr("Location / Gate", "இடம் / வாயில்")}</span>
-                  <input
-                    type="text"
+                  <VoiceCommentField
+                    fieldId={`action-report-location-${role}`}
+                    as="input"
                     value={locationBlock}
-                    onChange={(e) => setLocationBlock(e.target.value)}
-                    placeholder="Institution B Campus"
+                    onChangeValue={setLocationBlock}
+                    placeholder={role === "cso" ? "All Institutions" : "Institution B Campus"}
                   />
                 </label>
               </div>
               <label className="field">
                 <span>{tr("Action Taken", "எடுத்த நடவடிக்கை")} *</span>
-                <textarea
+                <VoiceCommentField
+                  fieldId={`action-report-taken-${role}`}
                   rows={4}
                   value={actionTaken}
-                  onChange={(e) => {
-                    setActionTaken(e.target.value);
-                    if (e.target.value.trim()) setSubmitError("");
+                  onChangeValue={(val) => {
+                    setActionTaken(val);
+                    if (val.trim()) setSubmitError("");
                   }}
                   placeholder={tr("Enter the action taken details...", "எடுத்த நடவடிக்கையின் விவரங்களை உள்ளிடவும்...")}
                   required

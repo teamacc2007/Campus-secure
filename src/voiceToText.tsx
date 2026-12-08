@@ -172,6 +172,9 @@ export function VoiceCommentField({
   placeholder,
   rows = 3,
   as = "textarea",
+  inputType = "text",
+  required = false,
+  autoCapitalize,
   disabled = false,
   className = "",
 }: {
@@ -181,6 +184,9 @@ export function VoiceCommentField({
   placeholder?: string;
   rows?: number;
   as?: "textarea" | "input";
+  inputType?: "text" | "tel" | "search" | "email";
+  required?: boolean;
+  autoCapitalize?: string;
   disabled?: boolean;
   className?: string;
 }) {
@@ -752,6 +758,7 @@ export function VoiceCommentField({
           <textarea
             rows={rows}
             value={value}
+            required={required}
             disabled={disabled}
             placeholder={placeholder}
             className={`voice-has-controls ${className}`.trim()}
@@ -762,8 +769,10 @@ export function VoiceCommentField({
           />
         ) : (
           <input
-            type="text"
+            type={inputType}
             value={value}
+            required={required}
+            autoCapitalize={autoCapitalize}
             disabled={disabled}
             placeholder={placeholder}
             className={`voice-has-controls ${className}`.trim()}
