@@ -4142,9 +4142,7 @@ function UnauthorisedEntriesTable({
             <tr>
               <th>{tr("S.No", "வ.எண்")}</th>
               <th>{tr("Name", "பெயர்")}</th>
-              <th>{tr("Address", "முகவரி")}</th>
               <th>{tr("Contact Number", "தொலைபேசி எண்")}</th>
-              <th>{tr("Location", "இடம்")}</th>
               <th>{tr("Vehicle Number", "வாகன எண்")}</th>
               <th>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</th>
               <th>{tr("Date & Time", "தேதி & நேரம்")}</th>
@@ -4153,9 +4151,7 @@ function UnauthorisedEntriesTable({
           <tbody>
             {rows.map((row, index) => {
               const name = getUnauthorizedName(row, reviews);
-              const address = getUnauthorizedAddress(row, reviews);
               const contact = getUnauthorizedContact(row, reviews);
-              const location = getUnauthorizedLocation(row, reviews);
               const vehicle = getUnauthorizedVehicle(row, reviews);
               const actionTaken = getUnauthorizedAction(reviews, row);
               const dateTime = getUnauthorizedDateTime(row, reviews);
@@ -4173,9 +4169,7 @@ function UnauthorisedEntriesTable({
                       <Status tone="red">{tr("Unauthorized", "அனுமதியற்றது")}</Status>
                     </div>
                   </td>
-                  <td title={address}>{address}</td>
                   <td>{contact}</td>
-                  <td title={location}>{location}</td>
                   <td>{vehicle}</td>
                   <td title={actionTaken} className="action-taken-cell"><strong>{actionTaken}</strong></td>
                   <td>{dateTime}</td>
