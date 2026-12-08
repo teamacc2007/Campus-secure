@@ -3533,6 +3533,67 @@ export function getActionTaken(reviews: Record<string, ReviewRecord>, row: LogRe
   return "—";
 }
 
+export function getDecisionLevel(role?: string, actorNumber?: string, actorName?: string): "L1" | "L2" | "L3" | "L4" {
+  const r = (role || "").trim().toLowerCase();
+  const num = (actorNumber || "").trim().toUpperCase();
+  const name = (actorName || "").trim().toLowerCase();
+
+  if (
+    r.includes("cso") ||
+    r.includes("chief security") ||
+    num.startsWith("CSO") ||
+    name.includes("rohan mehta") ||
+    name.includes("sundaram")
+  ) {
+    return "L3";
+  }
+  if (
+    r.includes("manager") ||
+    r.includes("admin") ||
+    num.startsWith("MGR") ||
+    num.startsWith("ADM") ||
+    num.startsWith("EMP") ||
+    name.includes("priya raman") ||
+    name.includes("senthil") ||
+    name.includes("avery williams") ||
+    name.includes("balaji")
+  ) {
+    return "L4";
+  }
+  if (
+    r.includes("supervisor") ||
+    num.startsWith("SUP") ||
+    num.startsWith("ACS") ||
+    name.includes("meera nair") ||
+    name.includes("rajesh") ||
+    name.includes("arun sharma")
+  ) {
+    return "L2";
+  }
+  if (
+    r.includes("security") ||
+    r.includes("guard") ||
+    r.includes("warden") ||
+    r.includes("staff") ||
+    num.startsWith("GUARD") ||
+    num.startsWith("GRD") ||
+    num.startsWith("SG") ||
+    num.startsWith("WRD") ||
+    num.startsWith("STF") ||
+    name.includes("selvam") ||
+    name.includes("murugan") ||
+    name.includes("suresh") ||
+    name.includes("anbarasu") ||
+    name.includes("arun kumar") ||
+    name.includes("kavya rao") ||
+    name.includes("lakshmi iyer") ||
+    name.includes("vijay nair")
+  ) {
+    return "L1";
+  }
+  return "L2";
+}
+
 export function getDecisionDetails(reviews: Record<string, ReviewRecord>, row: LogRecord) {
   const rev = reviewFor(reviews, row);
   const actions = rev.actions || [];
@@ -3542,10 +3603,13 @@ export function getDecisionDetails(reviews: Record<string, ReviewRecord>, row: L
 
   if (!decisionAction) {
     if (row.reviewedBy) {
+      const role = row.reviewedByRole || "Campus Supervisor";
+      const actorNumber = row.reviewedByNumber || "—";
       return {
         actor: row.reviewedBy,
-        actorNumber: row.reviewedByNumber || "—",
-        role: row.reviewedByRole || "Campus Supervisor",
+        actorNumber,
+        role,
+        level: getDecisionLevel(role, actorNumber, row.reviewedBy),
         timestamp: row.reviewedAt || row.dateTime.replace("T", " "),
         actionTaken: getActionTaken(reviews, row),
       };
@@ -3553,21 +3617,23 @@ export function getDecisionDetails(reviews: Record<string, ReviewRecord>, row: L
     return null;
   }
 
-  let roleTitle = "Campus Supervisor";
   const num = decisionAction.actorNumber || decisionAction.supervisor_id || "";
-  const name = decisionAction.actor || decisionAction.supervisor_name || "";
-  if (num.startsWith("CSO") || name.includes("CSO") || (decisionAction as any).supervisor_id?.startsWith("CSO")) {
-    roleTitle = "CSO";
-  } else if (num.startsWith("SUP") || name.includes("Supervisor")) {
-    roleTitle = "Campus Supervisor";
-  } else if (num.startsWith("WRD") || name.includes("Warden")) {
-    roleTitle = "Hostel Warden";
-  }
+  const name = decisionAction.actor || decisionAction.supervisor_name || decisionAction.decision_made_by || "Campus Supervisor";
+  const level = getDecisionLevel(undefined, num, name);
+  const roleTitle =
+    level === "L3"
+      ? "CSO"
+      : level === "L4"
+      ? ((num.startsWith("MGR") || name.toLowerCase().includes("manager") || name.toLowerCase().includes("priya") || name.toLowerCase().includes("senthil")) ? "Institute Manager" : "Super Admin")
+      : level === "L1"
+      ? ((num.startsWith("WRD") || name.toLowerCase().includes("warden") || name.toLowerCase().includes("lakshmi")) ? "Hostel Warden" : "Security")
+      : "Campus Supervisor";
 
   return {
-    actor: decisionAction.actor || decisionAction.supervisor_name || decisionAction.decision_made_by || "Campus Supervisor",
-    actorNumber: decisionAction.actorNumber || decisionAction.supervisor_id || "—",
+    actor: name,
+    actorNumber: num || "—",
     role: roleTitle,
+    level,
     timestamp: decisionAction.decision_timestamp || decisionAction.timestamp || "—",
     actionTaken: getActionTaken(reviews, row),
   };
@@ -3713,7 +3779,7 @@ export function exportRecordsToCsv(rows: LogRecord[], reviews: Record<string, Re
       ];
       csvRows.push(line.join(","));
     });
-    const blob = new Blob([csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\uFEFF" + csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
     void saveOrShareBlob(
       blob,
       `unauthorized_records_${new Date().toISOString().slice(0, 10)}.csv`,
@@ -3730,7 +3796,7 @@ export function exportRecordsToCsv(rows: LogRecord[], reviews: Record<string, Re
     const isUnauthRow = isRowUnauthorized(row, rev);
     const actionTaken = isUnauthRow ? getUnauthorizedAction(reviews, row) : getActionTaken(reviews, row);
     const dec = getDecisionDetails(reviews, row);
-    const decBy = dec ? `"${dec.actor} (${dec.role} · ${dec.actorNumber})"` : '"—"';
+    const decBy = dec ? `"${dec.actor.replace(/"/g, '""')}(${dec.level})"` : '"—"';
     const decTime = dec ? `"${dec.timestamp}"` : '"—"';
     const line = [
       index + 1,
@@ -3751,7 +3817,7 @@ export function exportRecordsToCsv(rows: LogRecord[], reviews: Record<string, Re
     ];
     csvRows.push(line.join(","));
   });
-  const blob = new Blob([csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob(["\uFEFF" + csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
   void saveOrShareBlob(
     blob,
     `campus_records_${new Date().toISOString().slice(0, 10)}.csv`,
