@@ -209,6 +209,7 @@ def review_access_log(
         "address": review.address,
         "contact_number": review.contact_number,
         "vehicle_number": review.vehicle_number,
+        "purpose": review.purpose,
         "location": review.location or review.location_block,
         "incident_date": inc_date,
         "incident_time": inc_time,

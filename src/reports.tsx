@@ -1019,7 +1019,6 @@ export function ReportAlertCard({
   onOpen: (report: SecurityReport) => void;
 }) {
   const { tr } = useLanguage();
-  const isUnauth = report.classification === "UNAUTHORISED";
   const isClosed = report.status === "REVOKED" || report.status === "ACTION TAKEN";
   const tone = reportStatusTone(report.status);
   const previewText =
@@ -1027,20 +1026,20 @@ export function ReportAlertCard({
     report.supervisor_comments?.trim() ||
     report.security_comments?.trim() ||
     report.maintenance_comments?.trim() ||
-    tr("Direct restriction sent to Supervisor", "மேற்பார்வையாளருக்கு நேரடியாக அனுப்பப்பட்ட கட்டுப்பாடு");
+    tr("Misbehave alert sent to Supervisor", "மேற்பார்வையாளருக்கு அனுப்பப்பட்ட தவறான நடத்தை எச்சரிக்கை");
 
   return (
     <article
-      className={`alert-card ${isUnauth ? "high" : ""} ${isClosed ? "muted" : "unread"}`}
+      className={`alert-card misbehave-theme high ${isClosed ? "muted" : "unread"}`}
       onClick={() => onOpen(report)}
       style={{ cursor: "pointer" }}
     >
-      <div className={`alert-symbol ${report.status === "ACTION TAKEN" ? "blue-bg" : ""}`}>
+      <div className="alert-symbol">
         {report.classification === "AUTHORISED" ? <UserCheck size={20} /> : <ShieldAlert size={20} />}
       </div>
       <div className="alert-card-body">
         <div className="alert-heading-row">
-          <span>{report.report_id} · {report.classification} RESTRICTION</span>
+          <span>{report.report_id} · {tr("MISBEHAVE ALERT", "தவறான நடத்தை எச்சரிக்கை")} · {report.classification}</span>
         </div>
         <h3>{report.person_name}{report.register_number ? ` (${report.register_number})` : ""}</h3>
         <p>
@@ -1163,11 +1162,13 @@ export function ActionReportModal({
               <FileText size={18} />
             </span>
             <div>
-              <h3 id="action-report-modal-title">{tr("Action Report", "நடவடிக்கை அறிக்கை")}</h3>
+              <h3 id="action-report-modal-title">
+                {role === "supervisor" ? tr("Misbehave", "தவறான நடத்தை") : tr("Action Report", "நடவடிக்கை அறிக்கை")}
+              </h3>
               <p>
                 {role === "cso"
                   ? tr("CSO Action Taken Record", "CSO எடுத்த நடவடிக்கை பதிவு")
-                  : tr("Campus Supervisor Action Taken Record", "வளாக மேற்பார்வையாளர் எடுத்த நடவடிக்கை பதிவு")}
+                  : tr("Campus Supervisor Misbehave Record", "வளாக மேற்பார்வையாளர் தவறான நடத்தை பதிவு")}
               </p>
             </div>
           </div>
@@ -1187,8 +1188,16 @@ export function ActionReportModal({
             <div className="report-success-banner">
               <CheckCircle2 size={24} />
               <div>
-                <strong>{tr("Action Taken Stored", "எடுத்த நடவடிக்கை சேமிக்கப்பட்டது")}</strong>
-                <p>{tr("Your action report has been saved to the system records.", "உங்கள் நடவடிக்கை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")}</p>
+                <strong>
+                  {role === "supervisor"
+                    ? tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")
+                    : tr("Action Taken Stored", "எடுத்த நடவடிக்கை சேமிக்கப்பட்டது")}
+                </strong>
+                <p>
+                  {role === "supervisor"
+                    ? tr("Your misbehave report has been saved to the system records.", "உங்கள் தவறான நடத்தை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")
+                    : tr("Your action report has been saved to the system records.", "உங்கள் நடவடிக்கை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")}
+                </p>
               </div>
             </div>
             <dl className="report-kv-grid">
@@ -1288,7 +1297,11 @@ export function ActionReportModal({
               </button>
               <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
                 <Send size={15} />
-                {isSubmitting ? tr("Submitting...", "சமர்ப்பிக்கப்படுகிறது...") : tr("Submit Action Report", "நடவடிக்கை அறிக்கை சமர்ப்பி")}
+                {isSubmitting
+                  ? tr("Submitting...", "சமர்ப்பிக்கப்படுகிறது...")
+                  : role === "supervisor"
+                  ? tr("Submit Misbehave", "தவறான நடத்தையைச் சமர்ப்பி")
+                  : tr("Submit Action Report", "நடவடிக்கை அறிக்கை சமர்ப்பி")}
               </button>
             </div>
           </form>

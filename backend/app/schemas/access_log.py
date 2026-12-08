@@ -22,6 +22,7 @@ class ReviewActionSchema(BaseModel):
     address: Optional[str] = None
     contact_number: Optional[str] = None
     vehicle_number: Optional[str] = None
+    purpose: Optional[str] = None
     location: Optional[str] = None
     incident_date: Optional[str] = None
     incident_time: Optional[str] = None
@@ -57,6 +58,7 @@ class AccessLogReviewRequest(BaseModel):
     address: Optional[str] = None
     contact_number: Optional[str] = None
     vehicle_number: Optional[str] = None
+    purpose: Optional[str] = None
     location: Optional[str] = None
     incident_date: Optional[str] = None
     incident_time: Optional[str] = None

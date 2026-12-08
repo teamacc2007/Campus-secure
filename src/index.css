@@ -551,6 +551,13 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 .alert-card { cursor: pointer; }
 .alert-card.unread { border-color: #b9cff0; box-shadow: inset 3px 0 var(--blue); }
 .alert-card.high.unread { border-color: #efc2c6; box-shadow: inset 3px 0 var(--red); }
+.alert-card.misbehave-theme { border-color: #efc2c6; box-shadow: inset 3px 0 var(--red); background: #fff9fa; }
+.alert-card.misbehave-theme .alert-symbol { color: var(--red); background: #ffe9eb; }
+.alert-card.misbehave-theme .alert-heading-row span { color: var(--red); }
+.alert-card.unauthorized-theme { border-color: #b9cff0; box-shadow: inset 3px 0 var(--blue); background: #f8fbff; }
+.alert-card.unauthorized-theme .alert-symbol,
+.alert-card.unauthorized-theme .alert-symbol-mini { color: var(--blue); background: #eaf1fb; }
+.alert-card.unauthorized-theme .alert-heading-row span { color: var(--blue); }
 .notification-location { margin-top: 6px; display: flex; align-items: center; gap: 4px; color: #526b8e; font-size: 7px; font-weight: 700; }
 .alert-card .alert-meta { gap: 6px; flex-wrap: wrap; }
 .alert-card .alert-meta .status { margin-left: auto; }
