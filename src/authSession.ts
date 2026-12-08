@@ -5,13 +5,31 @@ export interface StoredSession {
   role: Role;
   username: string;
   email?: string;
+  phoneNumber?: string;
   fullName: string;
   token?: string;
   refreshToken?: string;
+  deviceId?: string;
   timestamp: number;
 }
 
 const SESSION_KEY = "campus_secure_auth_session";
+const DEVICE_ID_KEY = "campus_secure_device_id";
+
+export function getOrCreateDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_KEY);
+    if (existing && existing.trim()) return existing.trim();
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `dev-${crypto.randomUUID()}`
+        : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DEVICE_ID_KEY, generated);
+    return generated;
+  } catch {
+    return `dev-${Date.now()}`;
+  }
+}
 
 export function getInitialLocalSession(): StoredSession | null {
   try {

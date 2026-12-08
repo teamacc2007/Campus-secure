@@ -1,24 +1,140 @@
+import hashlib
+import re
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from typing import List, Optional
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.user import User
+from app.models.user_device import UserDeviceSession
 from app.core.security import verify_password, create_access_token, create_refresh_token
-from app.schemas.auth import Token
+from app.schemas.auth import DeviceCountOut, Token
+
+
+def _normalize_phone_digits(value: Optional[str]) -> str:
+    digits = re.sub(r"\D", "", value or "")
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def resolve_device_id(explicit_device_id: Optional[str], client_host: Optional[str], user_agent: Optional[str]) -> str:
+    if explicit_device_id and explicit_device_id.strip():
+        return explicit_device_id.strip()[:128]
+    raw_fp = f"{client_host or 'unknown'}|{user_agent or 'unknown'}"
+    digest = hashlib.sha256(raw_fp.encode("utf-8")).hexdigest()[:24]
+    return f"auto-{digest}"
+
+
+def record_device_login(
+    db: Session,
+    user: User,
+    device_id: str,
+    user_agent: Optional[str] = None,
+) -> UserDeviceSession:
+    now = datetime.now(timezone.utc)
+    session = (
+        db.query(UserDeviceSession)
+        .filter(
+            UserDeviceSession.user_id == user.id,
+            UserDeviceSession.device_id == device_id,
+        )
+        .first()
+    )
+    if session:
+        session.is_active = True
+        session.last_login_at = now
+        session.logged_out_at = None
+        if user_agent:
+            session.user_agent = user_agent[:255]
+    else:
+        session = UserDeviceSession(
+            user_id=user.id,
+            device_id=device_id,
+            user_agent=(user_agent or "")[:255] or None,
+            is_active=True,
+            first_login_at=now,
+            last_login_at=now,
+        )
+        db.add(session)
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+def record_device_logout(db: Session, user_id: int, device_id: Optional[str] = None) -> int:
+    now = datetime.now(timezone.utc)
+    q = db.query(UserDeviceSession).filter(
+        UserDeviceSession.user_id == user_id,
+        UserDeviceSession.is_active.is_(True),
+    )
+    if device_id and device_id.strip():
+        q = q.filter(UserDeviceSession.device_id == device_id.strip()[:128])
+    sessions = q.all()
+    for sess in sessions:
+        sess.is_active = False
+        sess.logged_out_at = now
+    db.commit()
+    return len(sessions)
+
+
+def get_active_device_counts(db: Session) -> List[DeviceCountOut]:
+    rows = (
+        db.query(
+            User.id,
+            User.username,
+            User.full_name,
+            User.role,
+            User.phone,
+            User.institution_id,
+            func.count(UserDeviceSession.id).label("device_count"),
+            func.min(UserDeviceSession.first_login_at).label("first_login_at"),
+            func.max(UserDeviceSession.last_login_at).label("last_login_at"),
+        )
+        .join(UserDeviceSession, UserDeviceSession.user_id == User.id)
+        .filter(UserDeviceSession.is_active.is_(True))
+        .group_by(User.id)
+        .all()
+    )
+    return [
+        DeviceCountOut(
+            user_id=r.id,
+            username=r.username,
+            full_name=r.full_name,
+            role=r.role,
+            phone=r.phone,
+            institution_id=r.institution_id,
+            device_count=int(r.device_count or 0),
+            first_login_at=r.first_login_at,
+            last_login_at=r.last_login_at,
+        )
+        for r in rows
+    ]
 
 
 def authenticate_user(db: Session, username: str, password: str) -> Optional[User]:
-    identifier = username.strip().lower()
+    raw = (username or "").strip()
+    identifier = raw.lower()
     if not identifier:
         return None
     canonical = "admin" if identifier in ("super admin", "super-admin", "superadmin") else identifier
+    digits = re.sub(r"\D", "", raw)
+    phone_candidates = [raw]
+    if len(digits) >= 10:
+        phone_candidates.append(digits[-10:])
+
     user = (
         db.query(User)
         .filter(
-            (User.email.ilike(identifier))
+            (User.phone.in_(phone_candidates))
+            | (User.email.ilike(identifier))
             | (User.username.ilike(canonical))
         )
         .first()
     )
+    if not user and len(digits) >= 10:
+        target_last10 = digits[-10:]
+        for candidate in db.query(User).filter(User.phone.isnot(None)).all():
+            if _normalize_phone_digits(candidate.phone) == target_last10:
+                user = candidate
+                break
     if not user:
         return None
     if not verify_password(password, user.hashed_password):
@@ -33,13 +149,14 @@ def authenticate_user(db: Session, username: str, password: str) -> Optional[Use
     return user
 
 
-def generate_user_tokens(user: User) -> Token:
+def generate_user_tokens(user: User, device_id: Optional[str] = None) -> Token:
     access_token = create_access_token(
         subject=user.id,
         role=user.role,
         extra_claims={
             "username": user.username,
             "email": user.email,
+            "phone": user.phone,
             "full_name": user.full_name,
             "institution_id": user.institution_id,
         },
@@ -52,5 +169,7 @@ def generate_user_tokens(user: User) -> Token:
         user_id=user.id,
         username=user.username,
         email=user.email,
+        phone=user.phone,
         full_name=user.full_name,
+        device_id=device_id,
     )

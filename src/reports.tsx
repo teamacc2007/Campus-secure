@@ -1157,11 +1157,11 @@ export function ActionReportModal({
             </span>
             <div>
               <h3 id="action-report-modal-title">
-                {role === "supervisor" ? tr("Misbehave", "தவறான நடத்தை") : tr("Action Report", "நடவடிக்கை அறிக்கை")}
+                {tr("Misbehave", "தவறான நடத்தை")}
               </h3>
               <p>
                 {role === "cso"
-                  ? tr("CSO Action Taken Record", "CSO எடுத்த நடவடிக்கை பதிவு")
+                  ? tr("CSO Misbehave Record", "CSO தவறான நடத்தை பதிவு")
                   : tr("Campus Supervisor Misbehave Record", "வளாக மேற்பார்வையாளர் தவறான நடத்தை பதிவு")}
               </p>
             </div>
@@ -1183,14 +1183,10 @@ export function ActionReportModal({
               <CheckCircle2 size={24} />
               <div>
                 <strong>
-                  {role === "supervisor"
-                    ? tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")
-                    : tr("Action Taken Stored", "எடுத்த நடவடிக்கை சேமிக்கப்பட்டது")}
+                  {tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")}
                 </strong>
                 <p>
-                  {role === "supervisor"
-                    ? tr("Your misbehave report has been saved to the system records.", "உங்கள் தவறான நடத்தை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")
-                    : tr("Your action report has been saved to the system records.", "உங்கள் நடவடிக்கை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")}
+                  {tr("Your misbehave report has been saved to the system records.", "உங்கள் தவறான நடத்தை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")}
                 </p>
               </div>
             </div>
@@ -1298,9 +1294,7 @@ export function ActionReportModal({
                 <Send size={15} />
                 {isSubmitting
                   ? tr("Submitting...", "சமர்ப்பிக்கப்படுகிறது...")
-                  : role === "supervisor"
-                  ? tr("Submit Misbehave", "தவறான நடத்தையைச் சமர்ப்பி")
-                  : tr("Submit Action Report", "நடவடிக்கை அறிக்கை சமர்ப்பி")}
+                  : tr("Submit Misbehave", "தவறான நடத்தையைச் சமர்ப்பி")}
               </button>
             </div>
           </form>

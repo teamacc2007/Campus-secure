@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import Base, engine
+import app.models.user_device  # noqa: F401
 from app.api.v1.api import api_router
 
 # Ensure local storage directory exists
@@ -144,17 +145,17 @@ def seed_default_users_if_empty():
 
             existing_users = {u.username.lower(): u for u in db.query(User).all()}
             demo_users = [
-                ("admin", "A. Balaji", "admin", "admin@srmtrichy.edu.in", "9876543218"),
-                ("manager", "Dr. M. Senthil", "manager", "manager@srmtrichy.edu.in", "9876543220"),
-                ("security", "G. Selvam", "security", "security@srmtrichy.edu.in", "9876543210"),
-                ("warden", "Dr. K. Raman", "warden", "warden@srmtrichy.edu.in", "9876543211"),
-                ("staff", "Prof. S. Venkatesh", "staff", "staff@srmtrichy.edu.in", "9876543212"),
-                ("supervisor", "M. Rajesh", "supervisor", "supervisor@srmtrichy.edu.in", "9876543213"),
-                ("access", "P. Anitha", "access-supervisor", "access@srmtrichy.edu.in", "9876543214"),
-                ("access-supervisor", "P. Anitha", "access-supervisor", "access-supervisor@srmtrichy.edu.in", "9876543215"),
-                ("students", "Dr. V. Meenakshi", "students", "students@srmtrichy.edu.in", "9876543216"),
-                ("welfare", "Dr. R. Karthik", "welfare", "welfare@srmtrichy.edu.in", "9876543217"),
-                ("cso", "Col. R. Sundaram", "cso", "cso@srmtrichy.edu.in", "9876543219"),
+                ("admin", "A. Balaji", "admin", "admin@srmtrichy.edu.in", "1234567894"),
+                ("manager", "Dr. M. Senthil", "manager", "manager@srmtrichy.edu.in", "1234567893"),
+                ("security", "G. Selvam", "security", "security@srmtrichy.edu.in", "1234567890"),
+                ("warden", "Dr. K. Raman", "warden", "warden@srmtrichy.edu.in", "1234567895"),
+                ("staff", "Prof. S. Venkatesh", "staff", "staff@srmtrichy.edu.in", "1234567896"),
+                ("supervisor", "M. Rajesh", "supervisor", "supervisor@srmtrichy.edu.in", "1234567891"),
+                ("access", "P. Anitha", "access-supervisor", "access@srmtrichy.edu.in", "1234567807"),
+                ("access-supervisor", "P. Anitha", "access-supervisor", "access-supervisor@srmtrichy.edu.in", "1234567897"),
+                ("students", "Dr. V. Meenakshi", "students", "students@srmtrichy.edu.in", "1234567898"),
+                ("welfare", "Dr. R. Karthik", "welfare", "welfare@srmtrichy.edu.in", "1234567899"),
+                ("cso", "Col. R. Sundaram", "cso", "cso@srmtrichy.edu.in", "1234567892"),
             ]
             created = 0
             hp = get_password_hash("12345")
@@ -173,10 +174,18 @@ def seed_default_users_if_empty():
                     )
                     db.add(u)
                     created += 1
-                elif r == "cso" and existing_users[u_name].institution_id is not None:
-                    # Single CSO covers all institutions (not bound to one institution)
-                    existing_users[u_name].institution_id = None
-                    db.commit()
+                elif u_name in existing_users:
+                    existing_user = existing_users[u_name]
+                    changed = False
+                    if not existing_user.phone or existing_user.phone.startswith("98765432"):
+                        existing_user.phone = ph
+                        changed = True
+                    if r == "cso" and existing_user.institution_id is not None:
+                        # Single CSO covers all institutions (not bound to one institution)
+                        existing_user.institution_id = None
+                        changed = True
+                    if changed:
+                        db.commit()
             if created > 0:
                 db.commit()
                 print(f"[Seed] Created {created} default role accounts.")

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -5,6 +6,11 @@ from pydantic import BaseModel, Field
 class LoginRequest(BaseModel):
     username: str = Field(..., example="security")
     password: str = Field(..., example="12345")
+    device_id: Optional[str] = Field(None, max_length=128)
+
+
+class LogoutRequest(BaseModel):
+    device_id: Optional[str] = Field(None, max_length=128)
 
 
 class Token(BaseModel):
@@ -15,7 +21,21 @@ class Token(BaseModel):
     user_id: int
     username: str
     email: Optional[str] = None
+    phone: Optional[str] = None
     full_name: str
+    device_id: Optional[str] = None
+
+
+class DeviceCountOut(BaseModel):
+    user_id: int
+    username: str
+    full_name: str
+    role: str
+    phone: Optional[str] = None
+    institution_id: Optional[int] = None
+    device_count: int
+    first_login_at: Optional[datetime] = None
+    last_login_at: Optional[datetime] = None
 
 
 class TokenPayload(BaseModel):

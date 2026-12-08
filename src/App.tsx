@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import * as XLSX from "xlsx";
 import { API_BASE_URL } from "./apiConfig";
-import { getInitialLocalSession, getStoredSession, saveSession, clearSession, type StoredSession } from "./authSession";
+import { getInitialLocalSession, getOrCreateDeviceId, getStoredSession, saveSession, clearSession, type StoredSession } from "./authSession";
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
 import {
@@ -249,16 +249,16 @@ export type StudentMatch = {
 };
 
 const roleMeta: Record<Role, { label: string; name: string; initials: string; scope: string; guardNumber?: string; supervisorNumber?: string; phoneNumber?: string }> = {
-  security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: "Main Gate · Institution B", guardNumber: "GRD-B-0017", phoneNumber: "+91 98765 43210" },
-  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: "Bharathi Hostel · Institution B", guardNumber: "WRD-B-0011", phoneNumber: "+91 98765 40518" },
-  staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: "Block A · Institution B", phoneNumber: "+91 98765 40624" },
-  supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: "Institution B Campus", supervisorNumber: "SUP-B-0004", phoneNumber: "+91 98765 40128" },
-  "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: "Main Gate · College Campus", supervisorNumber: "ACS-B-0012", phoneNumber: "+91 98765 40812" },
-  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: "Institution B · Students", phoneNumber: "+91 98765 40216" },
-  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: "Institution B · Blockwise student logs", phoneNumber: "+91 98765 40733" },
-  admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All campus institutions" },
-  cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: "All institutions", supervisorNumber: "CSO-0001", phoneNumber: "+91 98765 40377" },
-  manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: "Institution B · Assigned institution", phoneNumber: "+91 98765 40455" },
+  security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: "Main Gate · Institution B", guardNumber: "GRD-B-0017", phoneNumber: "1234567890" },
+  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: "Bharathi Hostel · Institution B", guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
+  staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: "Block A · Institution B", phoneNumber: "1234567896" },
+  supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: "Institution B Campus", supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
+  "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: "Main Gate · College Campus", supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
+  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: "Institution B · Students", phoneNumber: "1234567898" },
+  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: "Institution B · Blockwise student logs", phoneNumber: "1234567899" },
+  admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All campus institutions", phoneNumber: "1234567894" },
+  cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: "All institutions", supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
+  manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: "Institution B · Assigned institution", phoneNumber: "1234567893" },
 };
 
 const roleIcons: Record<Role, ReactNode> = {
@@ -824,7 +824,7 @@ function Page({ children, nav, role, active, go }: { children: ReactNode; nav?: 
 }
 
 function Login({ enter, go }: { enter: (role: Role, session?: StoredSession) => void; go: (screen: Screen) => void }) {
-  const [mailId, setMailId] = useState("");
+  const [mobileNumber, setMobileNumber] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -836,21 +836,28 @@ function Login({ enter, go }: { enter: (role: Role, session?: StoredSession) => 
   ]);
 
   const signIn = async () => {
-    const emailInput = mailId.trim().toLowerCase();
-    if (!emailInput || !password) {
-      setError(!emailInput ? "Mail ID is required." : "Password is required.");
+    const rawInput = mobileNumber.trim();
+    const digitsOnly = rawInput.replace(/\D/g, "");
+    if (!rawInput || !password) {
+      setError(!rawInput ? "Mobile number is required." : "Password is required.");
       return;
     }
+    if (digitsOnly.length < 10) {
+      setError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    const normalizedPhone = digitsOnly.slice(-10);
+    const deviceId = getOrCreateDeviceId();
     setError("");
     setSubmitting(true);
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: emailInput, password }),
+        body: JSON.stringify({ username: normalizedPhone, password, device_id: deviceId }),
       });
       if (!res.ok) {
-        setError("Incorrect mail ID or password. Please try again.");
+        setError("Incorrect mobile number or password. Please try again.");
         setSubmitting(false);
         return;
       }
@@ -859,11 +866,13 @@ function Login({ enter, go }: { enter: (role: Role, session?: StoredSession) => 
       const matchedRole: Role = validRoles.has(rawRole) ? rawRole : "security";
       const nextSession: StoredSession = {
         role: matchedRole,
-        username: data.username || emailInput,
-        email: data.email || (emailInput.includes("@") ? emailInput : `${data.username || emailInput}@srmtrichy.edu.in`),
+        username: data.username || normalizedPhone,
+        email: data.email || undefined,
+        phoneNumber: data.phone || normalizedPhone,
         fullName: data.full_name || roleMeta[matchedRole].name,
         token: data.access_token,
         refreshToken: data.refresh_token,
+        deviceId: data.device_id || deviceId,
         timestamp: Date.now(),
       };
       await saveSession(nextSession);
@@ -889,7 +898,7 @@ function Login({ enter, go }: { enter: (role: Role, session?: StoredSession) => 
     </section>
     <section className="login-card">
       <span className="overline">OFFICIAL ACCESS</span><h2>Sign in</h2>
-      <label className="field"><span>Mail ID</span><input type="email" value={mailId} onChange={event => setMailId(event.target.value)} onKeyDown={e => { if (e.key === "Enter") void signIn(); }} placeholder="Enter mail ID (e.g. manager@srmtrichy.edu.in)" autoCapitalize="none" autoComplete="email" /></label>
+      <label className="field"><span>Mobile Number</span><input type="tel" inputMode="numeric" maxLength={15} value={mobileNumber} onChange={event => setMobileNumber(event.target.value)} onKeyDown={e => { if (e.key === "Enter") void signIn(); }} placeholder="Enter 10-digit mobile number (e.g. 1234567890)" autoCapitalize="none" autoComplete="tel" /></label>
       <label className="field"><span>Password</span><div className="password-input"><input type={showPassword ? "text" : "password"} value={password} onChange={event => setPassword(event.target.value)} onKeyDown={e => { if (e.key === "Enter") void signIn(); }} placeholder="Enter password" autoComplete="current-password" /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}><Eye size={17} /></button></div></label>
       <button className="text-action forgot-link" onClick={() => go("forgot")}>Forgot password?</button>
       {error && <div className="login-error"><AlertTriangle size={14} />{error}</div>}
@@ -1991,7 +2000,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               onClick={() => setActionReportOpen(true)}
             >
               <FileText size={17} />
-              {role === "supervisor" ? tr("Misbehave", "தவறான நடத்தை") : tr("Action Report", "நடவடிக்கை அறிக்கை")}
+              {tr("Misbehave", "தவறான நடத்தை")}
             </button>
           </div>
           {savedActionReport && (
@@ -1999,9 +2008,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               <Check size={18} />
               <div>
                 <strong>
-                  {role === "supervisor"
-                    ? tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")
-                    : tr("Action Taken Stored", "நடவடிக்கை சேமிக்கப்பட்டது")}
+                  {tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")}
                 </strong>
                 <p>
                   {savedActionReport.report_id} · {savedActionReport.cso_comments || savedActionReport.supervisor_comments}
@@ -2354,11 +2361,11 @@ function UnrecognizedResult({
               </Button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-report-red"
                 onClick={() => setActionReportOpen(true)}
               >
                 <FileText size={17} />
-                {role === "supervisor" ? tr("Misbehave", "தவறான நடத்தை") : tr("Action Report", "நடவடிக்கை அறிக்கை")}
+                {tr("Misbehave", "தவறான நடத்தை")}
               </button>
             </div>
             {savedActionReport && (
@@ -2366,9 +2373,7 @@ function UnrecognizedResult({
                 <Check size={18} />
                 <div>
                   <strong>
-                    {role === "supervisor"
-                      ? tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")
-                      : tr("Action Taken Stored", "நடவடிக்கை சேமிக்கப்பட்டது")}
+                    {tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")}
                   </strong>
                   <p>
                     {savedActionReport.report_id} · {savedActionReport.cso_comments || savedActionReport.supervisor_comments}
@@ -4052,9 +4057,9 @@ function AuditTable({
   </>;
 }
 
-type WorklogDesignation = typeof adminPortalDesignations[number] | "Student Affair" | "Staff";
+type WorklogDesignation = typeof adminPortalDesignations[number] | "Student Affair" | "Staff" | "Super Admin";
 
-const worklogEntries: {
+type WorklogEntry = {
   name: string;
   officerId: string;
   email: string;
@@ -4065,22 +4070,79 @@ const worklogEntries: {
   durationMinutes: number;
   day: string;
   date: string;
-}[] = [
-  { name: "Meera Nair", officerId: "SUP-B-0004", email: "meera.nair@campus.edu", designation: "Campus Supervisor", institution: "Institution B", entry: "10:48", exit: "—", durationMinutes: 132, day: "Today", date: "2025-06-16" },
-  { name: "Daniel Thomas", officerId: "SA-B-0012", email: "daniel.thomas@campus.edu", designation: "Student Affair", institution: "Institution B", entry: "08:45", exit: "12:10", durationMinutes: 205, day: "Today", date: "2025-06-16" },
-  { name: "Karthik Rao", officerId: "SUP-A-0007", email: "karthik.rao@campus.edu", designation: "Campus Supervisor", institution: "Institution A", entry: "09:44", exit: "17:22", durationMinutes: 458, day: "Yesterday", date: "2025-06-15" },
-  { name: "Lakshmi Iyer", officerId: "WRD-B-0011", email: "lakshmi.iyer@campus.edu", designation: "Hostel Warden", institution: "Institution B", entry: "08:10", exit: "16:18", durationMinutes: 488, day: "Today", date: "2025-06-16" },
-  { name: "Vijay Nair", officerId: "STF-B-0024", email: "vijay.nair@campus.edu", designation: "Staff", institution: "Institution B", entry: "08:32", exit: "16:05", durationMinutes: 453, day: "Today", date: "2025-06-16" },
-  { name: "Arun Sharma", officerId: "ACS-B-0012", email: "arun.sharma@campus.edu", designation: "Supervisor", institution: "Institution B", entry: "08:20", exit: "16:20", durationMinutes: 480, day: "Today", date: "2025-06-16" },
-  { name: "Rohan Mehta", officerId: "CSO-0001", email: "rohan.mehta@campus.edu", designation: "CSO", institution: "Institution B", entry: "08:30", exit: "17:00", durationMinutes: 510, day: "Today", date: "2025-06-16" },
-  { name: "Kavitha Rao", officerId: "SW-B-0008", email: "kavitha.rao@campus.edu", designation: "Student Welfare", institution: "Institution B", entry: "09:00", exit: "17:00", durationMinutes: 480, day: "Today", date: "2025-06-16" },
-  { name: "Priya Raman", officerId: "MGR-B-0003", email: "priya.raman@campus.edu", designation: "Institute Manager", institution: "Institution B", entry: "08:40", exit: "16:45", durationMinutes: 485, day: "Today", date: "2025-06-16" },
-  { name: "Arun Kumar", officerId: "GRD-B-0017", email: "arun.kumar@campus.edu", designation: "Security", institution: "Institution B", entry: "08:02", exit: "16:35", durationMinutes: 513, day: "Today", date: "2025-06-16" },
-  { name: "Kavya Rao", officerId: "GRD-B-0031", email: "kavya.rao@campus.edu", designation: "Security", institution: "Institution B", entry: "07:55", exit: "16:08", durationMinutes: 493, day: "Today", date: "2025-06-16" },
-  { name: "Joseph Mathew", officerId: "GRD-B-0038", email: "joseph.mathew@campus.edu", designation: "Security", institution: "Institution B", entry: "11:52", exit: "—", durationMinutes: 288, day: "Today", date: "2025-06-16" },
-  { name: "Imran Ali", officerId: "GRD-B-0044", email: "imran.ali@campus.edu", designation: "Security", institution: "Institution B", entry: "08:04", exit: "16:12", durationMinutes: 488, day: "Today", date: "2025-06-16" },
-  { name: "Neha Singh", officerId: "GRD-B-0052", email: "neha.singh@campus.edu", designation: "Security", institution: "Institution B", entry: "15:51", exit: "—", durationMinutes: 69, day: "Today", date: "2025-06-16" },
+  devices?: number;
+};
+
+type ActiveDeviceCount = {
+  user_id: number;
+  username: string;
+  full_name: string;
+  role: string;
+  phone?: string | null;
+  institution_id?: number | null;
+  device_count: number;
+  first_login_at?: string | null;
+  last_login_at?: string | null;
+};
+
+const ROLE_TO_DESIGNATION: Record<Role, WorklogDesignation> = {
+  security: "Security",
+  warden: "Hostel Warden",
+  staff: "Staff",
+  supervisor: "Campus Supervisor",
+  "access-supervisor": "Supervisor",
+  students: "Student Affair",
+  welfare: "Student Welfare",
+  admin: "Super Admin",
+  cso: "CSO",
+  manager: "Institute Manager",
+};
+
+const worklogEntries: WorklogEntry[] = [
+  { name: "Meera Nair", officerId: "SUP-B-0004", email: "meera.nair@campus.edu", designation: "Campus Supervisor", institution: "Institution B", entry: "10:48", exit: "—", durationMinutes: 132, day: "Today", date: "2025-06-16", devices: 1 },
+  { name: "Daniel Thomas", officerId: "SA-B-0012", email: "daniel.thomas@campus.edu", designation: "Student Affair", institution: "Institution B", entry: "08:45", exit: "12:10", durationMinutes: 205, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Karthik Rao", officerId: "SUP-A-0007", email: "karthik.rao@campus.edu", designation: "Campus Supervisor", institution: "Institution A", entry: "09:44", exit: "17:22", durationMinutes: 458, day: "Yesterday", date: "2025-06-15", devices: 0 },
+  { name: "Lakshmi Iyer", officerId: "WRD-B-0011", email: "lakshmi.iyer@campus.edu", designation: "Hostel Warden", institution: "Institution B", entry: "08:10", exit: "16:18", durationMinutes: 488, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Vijay Nair", officerId: "STF-B-0024", email: "vijay.nair@campus.edu", designation: "Staff", institution: "Institution B", entry: "08:32", exit: "16:05", durationMinutes: 453, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Arun Sharma", officerId: "ACS-B-0012", email: "arun.sharma@campus.edu", designation: "Supervisor", institution: "Institution B", entry: "08:20", exit: "16:20", durationMinutes: 480, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Rohan Mehta", officerId: "CSO-0001", email: "rohan.mehta@campus.edu", designation: "CSO", institution: "Institution B", entry: "08:30", exit: "17:00", durationMinutes: 510, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Kavitha Rao", officerId: "SW-B-0008", email: "kavitha.rao@campus.edu", designation: "Student Welfare", institution: "Institution B", entry: "09:00", exit: "17:00", durationMinutes: 480, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Priya Raman", officerId: "MGR-B-0003", email: "priya.raman@campus.edu", designation: "Institute Manager", institution: "Institution B", entry: "08:40", exit: "16:45", durationMinutes: 485, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Arun Kumar", officerId: "GRD-B-0017", email: "arun.kumar@campus.edu", designation: "Security", institution: "Institution B", entry: "08:02", exit: "16:35", durationMinutes: 513, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Kavya Rao", officerId: "GRD-B-0031", email: "kavya.rao@campus.edu", designation: "Security", institution: "Institution B", entry: "07:55", exit: "16:08", durationMinutes: 493, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Joseph Mathew", officerId: "GRD-B-0038", email: "joseph.mathew@campus.edu", designation: "Security", institution: "Institution B", entry: "11:52", exit: "—", durationMinutes: 288, day: "Today", date: "2025-06-16", devices: 1 },
+  { name: "Imran Ali", officerId: "GRD-B-0044", email: "imran.ali@campus.edu", designation: "Security", institution: "Institution B", entry: "08:04", exit: "16:12", durationMinutes: 488, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Neha Singh", officerId: "GRD-B-0052", email: "neha.singh@campus.edu", designation: "Security", institution: "Institution B", entry: "15:51", exit: "—", durationMinutes: 69, day: "Today", date: "2025-06-16", devices: 1 },
 ];
+
+function useActiveDeviceCounts() {
+  const [counts, setCounts] = useState<ActiveDeviceCount[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchCounts = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/auth/device-counts`);
+        if (res.ok && active) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            setCounts(data);
+          }
+        }
+      } catch {
+        // retain previous counts when offline
+      }
+    };
+    void fetchCounts();
+    const timer = setInterval(() => void fetchCounts(), 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  return counts;
+}
 
 function formatDuration(minutes: number) {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
@@ -4098,22 +4160,11 @@ function buildLiveSessionWorklogEntry(
   session: StoredSession | null | undefined,
   nowMs: number,
   targetDay: string,
-): typeof worklogEntries[number] | null {
+  deviceCount = 1,
+): WorklogEntry | null {
   if (!session || !session.role) return null;
   const loginTs = session.timestamp || nowMs;
   const durationMinutes = Math.max(1, Math.floor((nowMs - loginTs) / 60000));
-  const designationMap: Record<Role, WorklogDesignation> = {
-    security: "Security",
-    warden: "Hostel Warden",
-    staff: "Staff",
-    supervisor: "Campus Supervisor",
-    "access-supervisor": "Supervisor",
-    students: "Student Affair",
-    welfare: "Student Welfare",
-    admin: "Security",
-    cso: "CSO",
-    manager: "Institute Manager",
-  };
   const meta = roleMeta[session.role];
   const officerId =
     meta?.guardNumber ||
@@ -4123,14 +4174,81 @@ function buildLiveSessionWorklogEntry(
     name: session.fullName || meta?.name || session.username,
     officerId,
     email: session.email || `${session.username}@srmtrichy.edu.in`,
-    designation: designationMap[session.role] || "Security",
-    institution: session.role === "cso" ? "All institutions" : "Institution B",
+    designation: ROLE_TO_DESIGNATION[session.role] || "Security",
+    institution: session.role === "cso" || session.role === "admin" ? "All institutions" : "Institution B",
     entry: formatLoginClockTime(loginTs),
     exit: "—",
     durationMinutes,
     day: "Today",
     date: targetDay,
+    devices: deviceCount,
   };
+}
+
+function mergeWorklogWithDevices(
+  baseEntries: WorklogEntry[],
+  deviceCounts: ActiveDeviceCount[],
+  session: StoredSession | null | undefined,
+  nowMs: number,
+  todayIso: string,
+): WorklogEntry[] {
+  const dcByName = new Map<string, ActiveDeviceCount>();
+  deviceCounts.forEach(dc => {
+    dcByName.set(dc.full_name.trim().toLowerCase(), dc);
+  });
+
+  const liveEntry = buildLiveSessionWorklogEntry(session, nowMs, todayIso, 1);
+  if (liveEntry) {
+    const liveDc = dcByName.get(liveEntry.name.trim().toLowerCase());
+    if (liveDc) {
+      liveEntry.devices = Math.max(1, liveDc.device_count);
+    }
+  }
+
+  const seenKeys = new Set<string>();
+  const result: WorklogEntry[] = [];
+
+  if (liveEntry) {
+    seenKeys.add(`${liveEntry.name.trim().toLowerCase()}|${liveEntry.date}`);
+    result.push(liveEntry);
+  }
+
+  for (const dc of deviceCounts) {
+    const key = `${dc.full_name.trim().toLowerCase()}|${todayIso}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    const roleKey = (dc.role || "security") as Role;
+    const meta = roleMeta[roleKey];
+    const parsedLogin = parseBackendUtcDate(dc.first_login_at || dc.last_login_at || undefined);
+    const loginTs = parsedLogin ? parsedLogin.getTime() : nowMs;
+    const durationMinutes = Math.max(1, Math.floor((nowMs - loginTs) / 60000));
+    result.push({
+      name: dc.full_name,
+      officerId: meta?.guardNumber || meta?.supervisorNumber || `${dc.role.slice(0, 3).toUpperCase()}-${dc.user_id}`,
+      email: `${dc.username}@srmtrichy.edu.in`,
+      designation: ROLE_TO_DESIGNATION[roleKey] || "Security",
+      institution: dc.role === "cso" || dc.role === "admin" ? "All institutions" : "Institution B",
+      entry: formatLoginClockTime(loginTs),
+      exit: "—",
+      durationMinutes,
+      day: "Today",
+      date: todayIso,
+      devices: dc.device_count,
+    });
+  }
+
+  for (const item of baseEntries) {
+    const key = `${item.name.trim().toLowerCase()}|${item.date}`;
+    if (seenKeys.has(key)) continue;
+    const dcMatch = dcByName.get(item.name.trim().toLowerCase());
+    result.push({
+      ...item,
+      devices: dcMatch ? dcMatch.device_count : (item.devices ?? (item.exit === "—" ? 1 : 0)),
+    });
+  }
+
+  return result;
 }
 
 function OfficerDetailView({
@@ -4139,8 +4257,8 @@ function OfficerDetailView({
   allScans,
   onBack,
 }: {
-  officer: typeof worklogEntries[number];
-  allRows: typeof worklogEntries;
+  officer: WorklogEntry;
+  allRows: WorklogEntry[];
   allScans: LogRecord[];
   onBack: () => void;
 }) {
@@ -4148,6 +4266,7 @@ function OfficerDetailView({
   const officerWorklogs = allRows.filter(item => item.name === officer.name);
   const officerScans = allScans.filter(row => row.guard === officer.name);
   const initials = officer.name.split(" ").map(part => part[0]).join("");
+  const officerDeviceCount = officer.devices ?? (officer.exit === "—" ? 1 : 0);
 
   return <>
     <TopBar title={tr("Officer details", "அதிகாரி விவரங்கள்")} subtitle={tr("Worklog & scan activity", "பணிப் பதிவு & ஸ்கேன் செயல்பாடு")} back={onBack} />
@@ -4173,6 +4292,7 @@ function OfficerDetailView({
           <div><dt>{tr("Officer ID", "அதிகாரி எண்")}</dt><dd>{officer.officerId}</dd></div>
           <div><dt>{tr("Designation", "பதவி")}</dt><dd>{translateDesignation(isTamil, officer.designation)}</dd></div>
           <div><dt>{tr("Institution", "நிறுவனம்")}</dt><dd>{officer.institution}</dd></div>
+          <div><dt>{tr("No. of Devices", "உள்நுழைந்த சாதனங்கள்")}</dt><dd>{officerDeviceCount}</dd></div>
           {usesMailIdForDesignation(officer.designation) && <div><dt>{tr("Email", "மின்னஞ்சல்")}</dt><dd>{officer.email}</dd></div>}
         </dl>
       </section>
@@ -4228,7 +4348,7 @@ function SecurityWorklogTable({
   scans,
   onSelectOfficer,
 }: {
-  rows: typeof worklogEntries;
+  rows: WorklogEntry[];
   scans: LogRecord[];
   onSelectOfficer: (name: string) => void;
 }) {
@@ -4242,6 +4362,7 @@ function SecurityWorklogTable({
             <th>{tr("Name", "பெயர்")}</th>
             <th>{tr("Designation", "பதவி")}</th>
             <th>{tr("Time used since login", "உள்நுழைந்ததிலிருந்து நேரம்")}</th>
+            <th>{tr("No. of Devices", "சாதனங்கள்")}</th>
             <th>{tr("Scans", "ஸ்கேன்கள்")}</th>
             <th>{tr("Authorized", "அங்கீகரிக்கப்பட்டவை")}</th>
             <th>{tr("Unauthorized", "அனுமதியற்றவை")}</th>
@@ -4250,6 +4371,8 @@ function SecurityWorklogTable({
         <tbody>
           {rows.map((item, index) => {
             const officerScans = scans.filter(row => row.guard === item.name);
+            const deviceCount = item.devices ?? (item.exit === "—" ? 1 : 0);
+            const deviceTone = deviceCount > 1 ? "devices-multi" : deviceCount === 1 ? "devices-single" : "devices-zero";
             return (
               <tr key={`${item.name}${item.day}${index}`}>
                 <td>{index + 1}</td>
@@ -4271,6 +4394,11 @@ function SecurityWorklogTable({
                       {item.exit === "—" ? ` · ${tr("Active", "செயலில்")}` : `–${item.exit}`}
                     </small>
                   </div>
+                </td>
+                <td>
+                  <span className={`worklog-count ${deviceTone}`}>
+                    {deviceCount}
+                  </span>
                 </td>
                 <td><strong>{officerScans.length}</strong></td>
                 <td>
@@ -5626,47 +5754,54 @@ function CreateGuard({
             backgroundColor: "#f8fafc",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <FileSpreadsheet size={18} color="#1d55a0" />
-              <div>
-                <strong style={{ display: "block", fontSize: "13px", color: "#0f172a" }}>
-                  {isSupervisor
-                    ? tr("Bulk import supervisors", "மேற்பார்வையாளர்களை மொத்தமாக இறக்குமதி செய்")
-                    : tr("Bulk import securities", "பாதுகாப்பு அதிகாரிகளை மொத்தமாக இறக்குமதி செய்")}
-                </strong>
-              </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0 }}>
+              <FileSpreadsheet size={18} color="#1d55a0" style={{ flexShrink: 0 }} />
+              <strong style={{ fontSize: "13px", color: "#0f172a", lineHeight: 1.3 }}>
+                {isSupervisor
+                  ? tr("Bulk import supervisors", "மேற்பார்வையாளர்களை மொத்தமாக இறக்குமதி செய்")
+                  : tr("Bulk import securities", "பாதுகாப்பு அதிகாரிகளை மொத்தமாக இறக்குமதி செய்")}
+              </strong>
             </div>
             <button
               type="button"
               className="btn secondary"
-              style={{ width: "auto", minHeight: "34px", padding: "0 12px", fontSize: "12px", fontWeight: 700 }}
+              style={{
+                width: "auto",
+                minHeight: "32px",
+                padding: "0 12px",
+                fontSize: "12px",
+                fontWeight: 700,
+                borderRadius: "8px",
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+              }}
               onClick={() => {
                 setBulkOpen(cur => !cur);
                 setBulkError("");
               }}
             >
               <UploadCloud size={14} />
-              {bulkOpen ? tr("Hide bulk import", "மொத்த இறக்குமதியை மறை") : isSupervisor ? tr("Bulk import supervisors", "மேற்பார்வையாளர்கள் மொத்த இறக்குமதி") : tr("Bulk import securities", "பாதுகாப்பு மொத்த இறக்குமதி")}
+              {bulkOpen ? tr("Close", "மூடு") : tr("Import", "இறக்குமதி")}
             </button>
           </div>
 
           {bulkOpen && (
             <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: "1px dashed #cbd5e1", display: "flex", flexDirection: "column", gap: "10px" }}>
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px", alignItems: "stretch" }}>
                 <button
                   type="button"
                   className="btn secondary"
-                  style={{ width: "auto", flex: "1 1 160px", minHeight: "36px", fontSize: "12px", fontWeight: 700 }}
+                  style={{ width: "100%", minHeight: "38px", padding: "0 12px", fontSize: "12px", fontWeight: 700, borderRadius: "10px" }}
                   onClick={() => void handleDownloadBulkTemplate(selectedType)}
                 >
                   <Download size={14} />
-                  {isSupervisor ? tr("Download supervisor template (.xlsx)", "மேற்பார்வையாளர் மாதிரி (.xlsx)") : tr("Download security template (.xlsx)", "பாதுகாப்பு மாதிரி (.xlsx)")}
+                  {isSupervisor ? tr("Supervisor template (.xlsx)", "மேற்பார்வையாளர் மாதிரி (.xlsx)") : tr("Security template (.xlsx)", "பாதுகாப்பு மாதிரி (.xlsx)")}
                 </button>
                 <label
                   style={{
-                    flex: "1 1 160px",
-                    minHeight: "36px",
+                    width: "100%",
+                    minHeight: "38px",
                     padding: "0 12px",
                     borderRadius: "10px",
                     backgroundColor: "#1d55a0",
@@ -5678,10 +5813,11 @@ function CreateGuard({
                     fontSize: "12px",
                     fontWeight: 700,
                     cursor: "pointer",
+                    boxSizing: "border-box",
                   }}
                 >
                   <Upload size={14} />
-                  {tr("Upload spreadsheet (.xlsx / .csv)", "அட்டவணை பதிவேற்று (.xlsx / .csv)")}
+                  {tr("Upload spreadsheet", "அட்டவணை பதிவேற்று")}
                   <input
                     ref={bulkInputRef}
                     type="file"
@@ -5691,12 +5827,6 @@ function CreateGuard({
                   />
                 </label>
               </div>
-
-              <small style={{ fontSize: "11px", color: "#475569", lineHeight: 1.4 }}>
-                {isSupervisor
-                  ? "Required columns: Full Name, Supervisor ID, Phone, Institution, Department, Assigned Zone, Active"
-                  : "Required columns: Full Name, Security ID, Phone, Institution, Assigned Post, Shift Name, Shift Start, Shift End, Status, Active"}
-              </small>
 
               {bulkFileName && (
                 <div style={{ fontSize: "12px", color: "#1e293b", fontWeight: 600 }}>
@@ -6153,8 +6283,17 @@ function Audit({
     ...mockUnauthInPeriod.filter(r => !existingKeys.has(r.logId || `${r.name}-${r.dateTime}`)),
   ];
 
+  const deviceCounts = useActiveDeviceCounts();
+  const auditMergedWorklog = mergeWorklogWithDevices(
+    worklogEntries,
+    deviceCounts,
+    null,
+    Date.now(),
+    getLocalIsoDate(),
+  );
+
   // Tab 2 (Security Worklog) data
-  const supervisorWorklogEntries = worklogEntries.filter(
+  const supervisorWorklogEntries = auditMergedWorklog.filter(
     item =>
       (scope === "cso" || item.institution === "Institution B") &&
       ["Security", "Campus Supervisor"].includes(item.designation)
@@ -7398,11 +7537,13 @@ function Alerts({
 }
 
 function ForgotPassword({ go }: { go: (screen: Screen) => void }) {
-  const [username, setUsername] = useState("");
+  const [mobileNumber, setMobileNumber] = useState("");
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
   const submit = () => {
-    if (!username.trim()) { setError("Enter your username to continue."); return; }
+    const digits = mobileNumber.replace(/\D/g, "");
+    if (!mobileNumber.trim()) { setError("Enter your mobile number to continue."); return; }
+    if (digits.length < 10) { setError("Enter a valid 10-digit mobile number."); return; }
     setError("");
     setSent(true);
   };
@@ -7419,8 +7560,8 @@ function ForgotPassword({ go }: { go: (screen: Screen) => void }) {
       </div>
     </section>
     <section className="login-card">
-      {sent ? <><span className="overline">REQUEST SENT</span><h2>Check with your admin</h2><div className="capture-note"><Check size={14} />A reset request for "{username.trim()}" was sent to the Campus Secure administrator. You will be contacted on your registered phone number.</div></> : <><span className="overline">ACCOUNT RECOVERY</span><h2>Forgot password</h2>
-      <label className="field"><span>Username</span><input value={username} onChange={event => setUsername(event.target.value)} placeholder="Enter username" autoCapitalize="none" /></label>
+      {sent ? <><span className="overline">REQUEST SENT</span><h2>Check with your admin</h2><div className="capture-note"><Check size={14} />A reset request for "{mobileNumber.trim()}" was sent to the Campus Secure administrator. You will be contacted on your registered mobile number.</div></> : <><span className="overline">ACCOUNT RECOVERY</span><h2>Forgot password</h2>
+      <label className="field"><span>Mobile Number</span><input type="tel" inputMode="numeric" maxLength={15} value={mobileNumber} onChange={event => setMobileNumber(event.target.value)} placeholder="Enter 10-digit mobile number" autoComplete="tel" /></label>
       {error && <div className="login-error"><AlertTriangle size={14} />{error}</div>}
       <Button onClick={submit}>Send reset request<ChevronRight size={17} /></Button></>}
       <button className="text-action forgot-link" onClick={() => go("login")}>Back to sign in</button>
@@ -7758,15 +7899,14 @@ function Worklog({
   }, []);
 
   const todayIso = getLocalIsoDate(new Date(nowMs));
-  const liveEntry = buildLiveSessionWorklogEntry(session, nowMs, todayIso);
-  const combinedEntries = liveEntry
-    ? [
-        liveEntry,
-        ...worklogEntries.filter(
-          item => !(item.name === liveEntry.name && item.date === liveEntry.date),
-        ),
-      ]
-    : worklogEntries;
+  const deviceCounts = useActiveDeviceCounts();
+  const combinedEntries = mergeWorklogWithDevices(
+    worklogEntries,
+    deviceCounts,
+    session,
+    nowMs,
+    todayIso,
+  );
 
   const accessibleEntries = combinedEntries.filter(item =>
     csoScope
@@ -7775,7 +7915,7 @@ function Worklog({
       ? item.institution === "Institution B" && ["Campus Supervisor", "Hostel Warden", "Staff", "Security", "CSO"].includes(item.designation)
       : studentAffairsScope
       ? ["Campus Supervisor", "Security"].includes(item.designation)
-      : adminPortalDesignations.includes(item.designation as typeof adminPortalDesignations[number])
+      : [...adminPortalDesignations, "Super Admin", "Staff", "Student Affair"].includes(item.designation)
   );
 
   const rows = accessibleEntries.filter(
@@ -9405,13 +9545,6 @@ function Profile({ role, session, back, onLogout }: { role: Role; session: Store
     .join("")
     .slice(0, 2)
     .toUpperCase() || meta.initials;
-  const scopeText = role === "security"
-    ? tr(meta.scope, "முதன்மை வாயில் · நிறுவனம் B")
-    : role === "warden"
-    ? tr(meta.scope, "பாரதி விடுதி · நிறுவனம் B")
-    : role === "supervisor"
-    ? tr(meta.scope, "நிறுவனம் B வளாகம்")
-    : meta.scope;
   return <>
     <TopBar title={tr("Profile", "சுயவிவரம்")} subtitle={tr("Account & access tools", "கணக்கு & அணுகல் கருவிகள்")} back={back} />
     <div className="page-content">
@@ -9426,11 +9559,10 @@ function Profile({ role, session, back, onLogout }: { role: Role; session: Store
         </div>
       </div>
       <section className="profile-card"><div className="profile-avatar large">{initials}</div><h1>{displayName}</h1><p>{translateRoleLabel(isTamil, role, meta.label)}</p><Status tone="green">{tr("Active session", "செயலில் உள்ள அமர்வு")}</Status></section>
-      <div className="profile-scope"><span>{tr("AUTHORIZED SCOPE", "அங்கீகரிக்கப்பட்ட வரம்பு")}</span><strong>{scopeText}</strong></div>
       {session?.email && role !== "security" && role !== "supervisor" && <div className="profile-detail-row"><span>{tr("Mail ID", "மின்னஞ்சல்")}</span><strong>{session.email}</strong></div>}
-      {(role === "security" || role === "warden" || role === "staff") && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{meta.phoneNumber}</strong></div>}
-      {role === "supervisor" && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{meta.phoneNumber}</strong></div>}
-      {(role === "students" || role === "welfare" || role === "cso" || role === "manager" || role === "access-supervisor") && <div className="profile-detail-row"><span>Phone Number</span><strong>{meta.phoneNumber}</strong></div>}
+      {(role === "security" || role === "warden" || role === "staff") && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
+      {role === "supervisor" && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
+      {(role === "students" || role === "welfare" || role === "admin" || role === "cso" || role === "manager" || role === "access-supervisor") && <div className="profile-detail-row"><span>Phone Number</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
       <Button variant="danger" onClick={onLogout} icon={<LogOut size={17} />}>{tr("Log out", "வெளியேறு")}</Button>
     </div>
   </>;
@@ -10019,6 +10151,20 @@ export default function App() {
     go("home");
   };
   const handleLogout = async () => {
+    const activeToken = session?.token;
+    const deviceId = session?.deviceId || getOrCreateDeviceId();
+    try {
+      await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+        },
+        body: JSON.stringify({ device_id: deviceId }),
+      });
+    } catch {
+      // Proceed with local sign-out even if server unreachable
+    }
     await clearSession();
     setSession(null);
     setStack([]);
