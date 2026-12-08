@@ -497,9 +497,22 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 .unauthorized-table td:nth-child(8) { min-width: 140px; color: #475569; font-weight: 600; }
 
 .entry-overview.two-column > div, .log-summary > div { cursor: pointer; transition: all 0.15s ease; user-select: none; }
+.entry-overview.two-column > div { margin: 0 8px; padding: 6px 8px; border-radius: 10px; border: 1.5px solid transparent; }
+.entry-overview.two-column > div:first-child { border-right: 1px solid rgba(255,255,255,.17); border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: 0; }
+.entry-overview.two-column > div:last-child { margin-left: 0; }
 .entry-overview.two-column > div:hover, .log-summary > div:hover { transform: translateY(-1px); }
-.entry-overview.two-column > div.active-filter-red, .log-summary > div.active-filter-red { border: 1.5px solid #ef4444 !important; background: #fef2f2 !important; }
-.entry-overview.two-column > div.active-filter-green, .log-summary > div.active-filter-green { border: 1.5px solid #22c55e !important; background: #f0fdf4 !important; }
+.log-summary > div.active-filter-red { border: 1.5px solid #ef4444 !important; background: #fef2f2 !important; border-radius: 10px; }
+.log-summary > div.active-filter-red strong { color: #b91c1c !important; }
+.log-summary > div.active-filter-red span { color: #991b1b !important; }
+.log-summary > div.active-filter-green { border: 1.5px solid #22c55e !important; background: #f0fdf4 !important; border-radius: 10px; }
+.log-summary > div.active-filter-green strong { color: #15803d !important; }
+.log-summary > div.active-filter-green span { color: #166534 !important; }
+.entry-overview.two-column > div.active-filter-red { border: 1.5px solid #f87171 !important; background: rgba(239, 68, 68, 0.24) !important; border-radius: 10px !important; }
+.entry-overview.two-column > div.active-filter-red strong { color: #ffffff !important; }
+.entry-overview.two-column > div.active-filter-red span { color: #fee2e2 !important; }
+.entry-overview.two-column > div.active-filter-green { border: 1.5px solid #4ade80 !important; background: rgba(34, 197, 94, 0.24) !important; border-radius: 10px !important; }
+.entry-overview.two-column > div.active-filter-green strong { color: #ffffff !important; }
+.entry-overview.two-column > div.active-filter-green span { color: #dcfce7 !important; }
 .supervisor-audit-filters .audit-filter-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .supervisor-audit-filters button.audit-filter-btn { min-height: 31px; padding: 0 13px; white-space: nowrap; border: 1px solid var(--line); background: #fff; border-radius: 99px; color: var(--muted); font-size: 8px; font-weight: 700; cursor: pointer; transition: all 0.15s ease; }
 .supervisor-audit-filters button.audit-filter-btn.active { color: #fff; border-color: var(--blue); background: var(--blue); }
