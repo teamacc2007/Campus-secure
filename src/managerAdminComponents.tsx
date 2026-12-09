@@ -1415,11 +1415,6 @@ export function ManagerStudentDirectory({
               </span>
             )}
           </span>
-          {canAddStudent && (
-            <button className="text-action" onClick={() => go("add-student")} style={{ fontSize: "12px", fontWeight: "600" }}>
-              <Plus size={14} /> Add new student
-            </button>
-          )}
         </div>
 
         {/* STRUCTURED RESPONSIVE STUDENTS TABLE */}

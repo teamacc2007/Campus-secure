@@ -18,6 +18,7 @@ class ReportCreate(BaseModel):
     register_number: Optional[str] = Field(default=None, max_length=100)
     location_block: Optional[str] = Field(default="Main Gate", max_length=150)
     comments: Optional[str] = Field(default="", max_length=4000)
+    notify_cso: bool = Field(default=False)
     client_submission_id: Optional[str] = Field(default=None, max_length=128)
 
     @field_validator("comments")

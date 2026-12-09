@@ -146,6 +146,7 @@ export function submitSecurityReport(payload: {
   register_number?: string;
   location_block?: string;
   comments?: string;
+  notify_cso?: boolean;
   client_submission_id?: string;
 }): Promise<SecurityReport> {
   return apiRequest<SecurityReport>("/api/v1/reports/", {
@@ -673,7 +674,8 @@ export function ReportDetailModal({
   const isActionTaken = report.status === "ACTION TAKEN";
   const isClosed = isRevoked || isActionTaken;
 
-  const canSupervisorAct = role === "supervisor" && report.status === "PENDING REVIEW";
+  const canSupervisorEscalate = role === "supervisor" && report.status === "PENDING REVIEW";
+  const canSupervisorRevoke = role === "supervisor" && (report.status === "PENDING REVIEW" || report.status === "ESCALATED TO CSO");
   const canCsoAct = role === "cso" && report.status === "ESCALATED TO CSO";
 
   const submitWorkflowAction = async () => {
@@ -944,33 +946,33 @@ export function ReportDetailModal({
           )}
         </div>
 
-        {!actionMode && (canSupervisorAct || canCsoAct) && (
+        {!actionMode && (canSupervisorEscalate || canSupervisorRevoke || canCsoAct) && (
           <div className="dialog-actions">
-            {canSupervisorAct && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    setActionMode("escalate");
-                    setActionText("");
-                    setActionError("");
-                  }}
-                >
-                  {tr("ESCALATE TO CSO", "CSO-வுக்கு மேல்முறையீடு செய்")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-report-red"
-                  onClick={() => {
-                    setActionMode("revoke");
-                    setActionText("");
-                    setActionError("");
-                  }}
-                >
-                  {tr("REVOKE", "ரத்து செய்")}
-                </button>
-              </>
+            {canSupervisorEscalate && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setActionMode("escalate");
+                  setActionText("");
+                  setActionError("");
+                }}
+              >
+                {tr("ESCALATE TO CSO", "CSO-வுக்கு மேல்முறையீடு செய்")}
+              </button>
+            )}
+            {canSupervisorRevoke && (
+              <button
+                type="button"
+                className="btn btn-report-red"
+                onClick={() => {
+                  setActionMode("revoke");
+                  setActionText("");
+                  setActionError("");
+                }}
+              >
+                {tr("REVOKE", "ரத்து செய்")}
+              </button>
             )}
             {canCsoAct && (
               <>

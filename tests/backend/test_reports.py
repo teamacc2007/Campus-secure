@@ -313,3 +313,38 @@ def test_cso_and_supervisor_direct_action_report(client_and_tokens):
     sup_feed = client.get("/api/v1/reports/", headers=_auth(tokens["supervisor"])).json()
     assert {r["report_id"] for r in cso_feed} == {sup_body["report_id"], cso_body["report_id"]}
     assert {r["report_id"] for r in sup_feed} == {sup_body["report_id"], cso_body["report_id"]}
+
+
+def test_misbehave_notify_cso_forwards_to_supervisor_and_cso(client_and_tokens):
+    client, tokens = client_and_tokens
+
+    create_res = client.post(
+        "/api/v1/reports/",
+        headers=_auth(tokens["security"]),
+        json={
+            "classification": "AUTHORISED",
+            "register_number": "22MBBS041",
+            "location_block": "Main Gate",
+            "notify_cso": True,
+            "client_submission_id": "misbehave-fwd-001",
+        },
+    )
+    assert create_res.status_code == 201
+    created = create_res.json()
+    assert created["status"] == "ESCALATED TO CSO"
+    assert created["escalated_at"] is not None
+
+    # Immediately visible to BOTH Supervisor and CSO
+    sup_list = client.get("/api/v1/reports/", headers=_auth(tokens["supervisor"])).json()
+    cso_list = client.get("/api/v1/reports/", headers=_auth(tokens["cso"])).json()
+    assert any(r["report_id"] == created["report_id"] for r in sup_list)
+    assert any(r["report_id"] == created["report_id"] for r in cso_list)
+
+    # CSO can directly record action taken on it
+    action_res = client.post(
+        f"/api/v1/reports/{created['report_id']}/action",
+        headers=_auth(tokens["cso"]),
+        json={"comments": "Counselled student and notified warden."},
+    )
+    assert action_res.status_code == 200
+    assert action_res.json()["status"] == "ACTION TAKEN"

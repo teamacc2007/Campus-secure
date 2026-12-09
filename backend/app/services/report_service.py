@@ -164,6 +164,8 @@ def create_report(db: Session, payload: ReportCreate, current_user: User) -> Rep
     now = _utcnow()
     report_id = _generate_unique_report_id(db)
     comments_text = (payload.comments or "").strip()
+    forward_to_cso = bool(getattr(payload, "notify_cso", False))
+    initial_status = STATUS_ESCALATED_TO_CSO if forward_to_cso else STATUS_PENDING_REVIEW
 
     report = Report(
         report_id=report_id,
@@ -180,7 +182,8 @@ def create_report(db: Session, payload: ReportCreate, current_user: User) -> Rep
         reported_by_username=current_user.username,
         reported_by_role=current_user.role,
         reported_by_identifier=current_user.username,
-        status=STATUS_PENDING_REVIEW,
+        status=initial_status,
+        escalated_at=now if forward_to_cso else None,
         created_at=now,
         updated_at=now,
     )
@@ -192,9 +195,13 @@ def create_report(db: Session, payload: ReportCreate, current_user: User) -> Rep
         report=report,
         action_type="RESTRICTED",
         actor=current_user,
-        comments=comments_text or f"Restricted ({payload.classification}) via Security Portal",
+        comments=comments_text or (
+            f"Misbehave reported ({payload.classification}) and forwarded to Supervisor & CSO"
+            if forward_to_cso
+            else f"Restricted ({payload.classification}) via Security Portal"
+        ),
         previous_status=None,
-        new_status=STATUS_PENDING_REVIEW,
+        new_status=initial_status,
         timestamp=now,
     )
     db.commit()

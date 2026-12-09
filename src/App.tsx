@@ -1744,6 +1744,38 @@ function SecurityActionConfirmDialog({
   );
 }
 
+function MisbehaveForwardedView({
+  report,
+  go,
+}: {
+  report: SecurityReport;
+  go: (screen: Screen) => void;
+}) {
+  const { tr } = useLanguage();
+  return (
+    <div className="success-page">
+      <div className="success-symbol warning-symbol">
+        <ShieldAlert size={38} />
+      </div>
+      <Status tone="amber">{tr("SUPERVISOR & CSO NOTIFIED", "மேற்பார்வையாளர் & CSO-க்கு தெரிவிக்கப்பட்டது")}</Status>
+      <h1>{tr("Misbehave report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")}</h1>
+      <p>{tr("The misbehave report has been forwarded to the Campus Supervisor and CSO.", "தவறான நடத்தை புகார் வளாக மேற்பார்வையாளர் மற்றும் CSO இருவருக்கும் அனுப்பப்பட்டது.")}</p>
+      <section className="success-receipt">
+        <div><span>{tr("Report ID", "புகார் எண்")}</span><strong>{report.report_id}</strong></div>
+        <div><span>{tr("Person", "நபர்")}</span><strong>{report.person_name}</strong></div>
+        {report.register_number ? (
+          <div><span>{tr("Register Number", "பதிவு எண்")}</span><strong>{report.register_number}</strong></div>
+        ) : report.mobile_number ? (
+          <div><span>{tr("Mobile Number", "கைபேசி எண்")}</span><strong>{report.mobile_number}</strong></div>
+        ) : null}
+        <div><span>{tr("Forwarded to", "அனுப்பப்பட்டவர்கள்")}</span><strong>{tr("Supervisor & CSO", "மேற்பார்வையாளர் & CSO")}</strong></div>
+      </section>
+      <Button onClick={() => go("scan")} icon={<ScanFace size={17} />}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button>
+      <Button variant="secondary" onClick={() => go("home")}>{tr("Return to dashboard", "முகப்புக்குத் திரும்பு")}</Button>
+    </div>
+  );
+}
+
 function IdentityResult({ go, identityCase, verificationMethod, student, role, capturedPhoto, fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY, onAddAuditLog }: { go: (screen: Screen) => void; identityCase: IdentityCase; verificationMethod: VerificationMethod; student: StudentMatch; role: "security" | "warden" | "staff" | "supervisor" | "cso"; capturedPhoto?: string | null; fieldVisibility?: LogFieldVisibility; onAddAuditLog?: (log: AuditLogItem) => void }) {
   const { tr } = useLanguage();
   const staff = identityCase === "staff";
@@ -1814,6 +1846,10 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const modeOfTransport = activeStudent.transportationType || activeStudent.transport;
   const isOwnVehicle = modeOfTransport === "Own Vehicle" || Boolean(activeStudent.vehicleNumber);
   const studentLocation = activeStudent.residentialLocation || activeStudent.location || activeStudent.areaOfResidence || (isTrichySRM ? "Thillai Nagar, Trichy" : "Ramapuram, Chennai");
+
+  if (restrictResult) {
+    return <MisbehaveForwardedView report={restrictResult} go={go} />;
+  }
 
   return <>
     <TopBar title={tr("Identity verified", "அடையாளம் சரிபார்க்கப்பட்டது")} subtitle={tr("Review before confirming", "உறுதிப்படுத்தும் முன் சரிபார்க்கவும்")} back={() => go(registerVerified ? "unrecognized" : "scan")} />
@@ -1921,7 +1957,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
       {role === "security" ? (
         <>
           <div className="security-decision-actions">
-            <Button onClick={() => go("success")} icon={<Check size={17} />}>{tr(`Confirm entry into ${location}`, `${location} நுழைவை உறுதி செய்`)}</Button>
+            <Button onClick={() => go("success")} icon={<Check size={17} />}>{tr("Authorise", "அங்கீகரி")}</Button>
             <button
               type="button"
               className="btn btn-report-red"
@@ -1943,8 +1979,8 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
             open={confirmMisbehaveOpen}
             title={tr("Confirm Misbehave Report", "தவறான நடத்தை புகாரை உறுதி செய்")}
             message={tr(
-              "Are you sure you want to report this person for Misbehave and notify the Campus Supervisor?",
-              "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து வளாக மேற்பார்வையாளருக்குத் தெரிவிக்க விரும்புகிறீர்களா?",
+              "Are you sure you want to report this person for Misbehave and forward to the Campus Supervisor and CSO?",
+              "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து வளாக மேற்பார்வையாளர் மற்றும் CSO-க்கு அனுப்ப விரும்புகிறீர்களா?",
             )}
             summaryTitle={personName}
             summaryDetail={`${staff ? staffMember.employeeId : activeStudent.registerNumber} · ${location}`}
@@ -1961,10 +1997,11 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
                   register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
                   location_block: location,
                   comments: "",
+                  notify_cso: true,
                   client_submission_id: restrictSubmissionId,
                 });
-                setRestrictResult(created);
                 setConfirmMisbehaveOpen(false);
+                setRestrictResult(created);
               } catch (err: any) {
                 setRestrictError(err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."));
                 setConfirmMisbehaveOpen(false);
@@ -1977,17 +2014,6 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
             <div className="report-error-banner" style={{ marginTop: 10 }}>
               <AlertTriangle size={15} />
               <span>{restrictError}</span>
-            </div>
-          )}
-          {restrictResult && (
-            <div className="report-success-banner" style={{ marginTop: 10 }}>
-              <Check size={18} />
-              <div>
-                <strong>{tr("Misbehave Reported · Sent to Supervisor", "தவறான நடத்தை பதியப்பட்டது · மேற்பார்வையாளருக்கு அனுப்பப்பட்டது")}</strong>
-                <p>
-                  {restrictResult.report_id} · {restrictResult.person_name} ({restrictResult.register_number}) · {restrictResult.status}
-                </p>
-              </div>
             </div>
           )}
         </>
@@ -2124,6 +2150,10 @@ function UnrecognizedResult({
       go("unauthorised");
     }
   };
+
+  if (restrictResult) {
+    return <MisbehaveForwardedView report={restrictResult} go={go} />;
+  }
 
   if (recordedSuccess) {
     return (
@@ -2308,8 +2338,8 @@ function UnrecognizedResult({
                       "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து வளாக மேற்பார்வையாளருக்குத் தெரிவிக்க விரும்புகிறீர்களா?",
                     )
                   : tr(
-                      "Are you sure you want to report this person for Misbehave and send it to the Campus Supervisor?",
-                      "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து வளாக மேற்பார்வையாளருக்கு அனுப்ப விரும்புகிறீர்களா?",
+                      "Are you sure you want to report this person for Misbehave and forward to the Campus Supervisor and CSO?",
+                      "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து வளாக மேற்பார்வையாளர் மற்றும் CSO-க்கு அனுப்ப விரும்புகிறீர்களா?",
                     )
               }
               summaryTitle={restrictName.trim() || tr("Unrecognized person", "அடையாளம் தெரியாத நபர்")}
@@ -2339,10 +2369,11 @@ function UnrecognizedResult({
                     mobile_number: cleanMobile,
                     location_block: "Main Gate",
                     comments: "",
+                    notify_cso: true,
                     client_submission_id: restrictSubmissionId,
                   });
-                  setRestrictResult(created);
                   setPendingConfirmAction(null);
+                  setRestrictResult(created);
                 } catch (err: any) {
                   setRestrictError(err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."));
                   setPendingConfirmAction(null);
@@ -2351,17 +2382,6 @@ function UnrecognizedResult({
                 }
               }}
             />
-            {restrictResult && (
-              <div className="report-success-banner" style={{ textAlign: "left" }}>
-                <Check size={18} />
-                <div>
-                  <strong>{tr("Misbehave Reported · Sent to Supervisor", "தவறான நடத்தை பதியப்பட்டது · மேற்பார்வையாளருக்கு அனுப்பப்பட்டது")}</strong>
-                  <p>
-                    {restrictResult.report_id} · {restrictResult.person_name} ({restrictResult.mobile_number}) · {restrictResult.status}
-                  </p>
-                </div>
-              </div>
-            )}
           </>
         ) : (role === "cso" || role === "supervisor") ? (
           <>
@@ -6272,7 +6292,7 @@ function CreateGuard({
           <label className="field"><span>{tr("Shift starts", "ஷிப்ட் தொடக்கம்")} <b>*</b></span><input required type="time" value={shiftStart} onChange={e => setShiftStart(e.target.value)} /></label>
           <label className="field"><span>{tr("Shift ends", "ஷிப்ட் முடிவு")} <b>*</b></span><input required type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></label>
         </div>
-        <label className="field"><span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span><VoiceCommentField fieldId={`create-${selectedType}-comments`} rows={3} placeholder={tr("Optional onboarding or assignment notes", "விருப்ப பணி ஒதுக்கீட்டு குறிப்புகள்")} value={supervisorNotes} onChangeValue={setSupervisorNotes} /></label>
+        <label className="field"><span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span><textarea rows={3} placeholder={tr("Optional onboarding or assignment notes", "விருப்ப பணி ஒதுக்கீட்டு குறிப்புகள்")} value={supervisorNotes} onChange={e => setSupervisorNotes(e.target.value)} /></label>
       </div>
       {createError && <div className="login-error" style={{ marginBottom: "10px" }}><AlertTriangle size={14} />{createError}</div>}
       <label className="confirmation-check"><input required type="checkbox" defaultChecked /><span>{tr("I confirm that the employment details and initial duty assignment are correct.", "பணி விவரங்கள் மற்றும் ஆரம்பப் பணி ஒதுக்கீடு சரியானவை என உறுதிப்படுத்துகிறேன்.")} <b>*</b></span></label>

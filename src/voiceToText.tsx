@@ -192,7 +192,8 @@ export function VoiceCommentField({
 }) {
   const autoId = useId();
   const effectiveFieldId = fieldId || `voice-field-${autoId}`;
-  const { isTamil, tr } = useLanguage();
+  const { activeRole, isTamil, tr } = useLanguage();
+  const voiceEnabled = activeRole === "security" || activeRole === "supervisor";
 
   const [speechLocale, setSpeechLocale] = useState<SpeechLocale>(() =>
     isTamil ? "ta-IN" : "en-IN"
@@ -750,6 +751,37 @@ export function VoiceCommentField({
         return "";
     }
   })();
+
+  if (!voiceEnabled) {
+    return as === "textarea" ? (
+      <textarea
+        rows={rows}
+        value={value}
+        required={required}
+        disabled={disabled}
+        placeholder={placeholder}
+        className={className.trim() || undefined}
+        onChange={(e) => {
+          if (errorCode) setErrorCode(null);
+          onChangeValue(e.target.value);
+        }}
+      />
+    ) : (
+      <input
+        type={inputType}
+        value={value}
+        required={required}
+        autoCapitalize={autoCapitalize}
+        disabled={disabled}
+        placeholder={placeholder}
+        className={className.trim() || undefined}
+        onChange={(e) => {
+          if (errorCode) setErrorCode(null);
+          onChangeValue(e.target.value);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="voice-field-wrapper">
