@@ -2,6 +2,7 @@ import hashlib
 import re
 from datetime import datetime, timezone
 from typing import List, Optional
+from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.user import User
@@ -30,6 +31,22 @@ def record_device_login(
     user_agent: Optional[str] = None,
 ) -> UserDeviceSession:
     now = datetime.now(timezone.utc)
+    # Single-device login enforcement: one mobile number / account can only be active on one device at a time.
+    other_active = (
+        db.query(UserDeviceSession)
+        .filter(
+            UserDeviceSession.user_id == user.id,
+            UserDeviceSession.is_active.is_(True),
+            UserDeviceSession.device_id != device_id,
+        )
+        .first()
+    )
+    if other_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This mobile number is already logged in on another device. Please log out from the other device first.",
+        )
+
     session = (
         db.query(UserDeviceSession)
         .filter(
@@ -150,16 +167,19 @@ def authenticate_user(db: Session, username: str, password: str) -> Optional[Use
 
 
 def generate_user_tokens(user: User, device_id: Optional[str] = None) -> Token:
+    extra_claims = {
+        "username": user.username,
+        "email": user.email,
+        "phone": user.phone,
+        "full_name": user.full_name,
+        "institution_id": user.institution_id,
+    }
+    if device_id:
+        extra_claims["device_id"] = device_id
     access_token = create_access_token(
         subject=user.id,
         role=user.role,
-        extra_claims={
-            "username": user.username,
-            "email": user.email,
-            "phone": user.phone,
-            "full_name": user.full_name,
-            "institution_id": user.institution_id,
-        },
+        extra_claims=extra_claims,
     )
     refresh_token = create_refresh_token(subject=user.id, role=user.role)
     return Token(

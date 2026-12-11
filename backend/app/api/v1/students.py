@@ -22,6 +22,14 @@ from app.models.user import User
 router = APIRouter(prefix="/students", tags=["Students"])
 
 
+def _forbid_cso(current_user: Optional[User]) -> None:
+    if current_user and current_user.role == "cso":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSO cannot access student data.",
+        )
+
+
 @router.get("/", response_model=List[StudentOut])
 def list_students_endpoint(
     query: Optional[str] = Query(None),
@@ -33,6 +41,7 @@ def list_students_endpoint(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    _forbid_cso(current_user)
     return search_students(
         db,
         query=query,
@@ -50,6 +59,7 @@ def get_accommodation_endpoint(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    _forbid_cso(current_user)
     res = get_student_accommodation(db, register_number)
     if not res:
         raise HTTPException(
@@ -67,6 +77,7 @@ def update_accommodation_endpoint(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    _forbid_cso(current_user)
     try:
         updated_by = payload.updated_by
         if current_user and current_user.full_name:
@@ -88,6 +99,7 @@ def get_student_by_register_endpoint(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    _forbid_cso(current_user)
     student = get_student_by_register_number(db, register_number)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found.")
@@ -100,6 +112,7 @@ def create_student_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _forbid_cso(current_user)
     existing = get_student_by_register_number(db, student_in.register_number)
     if existing:
         raise HTTPException(status_code=400, detail="Student register number already exists.")
@@ -116,6 +129,7 @@ def enroll_student_face_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _forbid_cso(current_user)
     from app.services.face_enrollment_service import enroll_student_biometrics
 
     student = get_student_by_register_number(db, register_number)

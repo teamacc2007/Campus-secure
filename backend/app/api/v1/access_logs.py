@@ -72,6 +72,13 @@ def review_log_endpoint(
     actor_name = "Meera Nair"
     actor_number = "SUP-B-0004"
 
+    if review.action_type == "Revoked":
+        if not current_user or current_user.role != "cso":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only CSO can revoke records.",
+            )
+
     if current_user:
         if current_user.role == "supervisor":
             sup = db.query(Supervisor).filter(
@@ -166,9 +173,9 @@ def get_campus_locations(db: Session = Depends(get_db)):
 @router.get("/alerts", response_model=List[AccessLogOut])
 def get_pending_alerts(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(["supervisor", "admin", "cso"])),
+    current_user: User = Depends(require_roles(["cso", "admin"])),
 ):
-    # Retrieve flagged or pending verification logs
+    # Retrieve flagged or pending verification logs (Unauthorised alerts are CSO-only)
     return list_access_logs(
         db,
         role=current_user.role if current_user else "admin",
@@ -231,19 +238,13 @@ def get_supervisor_unauthorized_records(
     """
     effective_sup_id = 1
     if current_user:
-        if current_user.role == "supervisor":
-            sup = db.query(Supervisor).filter(
-                (Supervisor.user_id == current_user.id) | (Supervisor.name == current_user.full_name)
-            ).first()
-            if sup:
-                effective_sup_id = sup.id
-        elif current_user.role in ("admin", "cso"):
+        if current_user.role in ("admin", "cso"):
             if supervisor_id:
                 effective_sup_id = supervisor_id
         else:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: User role does not have supervisor records access.",
+                detail="Forbidden: Unauthorized records are visible to CSO only.",
             )
     elif supervisor_id:
         effective_sup_id = supervisor_id
@@ -345,6 +346,7 @@ def record_unauthorized_report(
     req: UnauthorizedReportRequest,
     db: Session = Depends(get_db),
 ):
+    from app.services.notification_service import create_notification
     snapshot_url = None
     if req.image_base64:
         try:
@@ -381,7 +383,7 @@ def record_unauthorized_report(
     guard_record = db.query(SecurityGuard).filter(SecurityGuard.name == req.guard_name).first()
     guard_id = guard_record.id if guard_record else None
 
-    return log_access_event(
+    created_log = log_access_event(
         db,
         AccessLogCreate(
             record_identifier=req.log_id,
@@ -401,3 +403,13 @@ def record_unauthorized_report(
             snapshot_url=snapshot_url,
         ),
     )
+    create_notification(
+        db,
+        title="Unauthorised Entry Alert",
+        message=f"{created_log.name} detected at {created_log.location_block}",
+        recipient_role="cso",
+        notification_type="UNAUTHORISED",
+        reference_id=created_log.record_identifier,
+        metadata_json={"record_identifier": created_log.record_identifier, "location": created_log.location_block},
+    )
+    return created_log

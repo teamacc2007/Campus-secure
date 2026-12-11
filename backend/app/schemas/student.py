@@ -18,9 +18,13 @@ class StudentBase(BaseModel):
     bus_boarding_point: Optional[str] = None
     vehicle_number: Optional[str] = None
     photo_url: Optional[str] = None
+    local_address: Optional[str] = None
+    permanent_address: Optional[str] = None
     institution_id: Optional[int] = None
     contact_number: Optional[str] = None
     phone_number: Optional[str] = None
+    local_address: Optional[str] = None
+    permanent_address: Optional[str] = None
 
 
 class StudentCreate(StudentBase):
@@ -39,6 +43,8 @@ class StudentUpdate(BaseModel):
     bus_boarding_point: Optional[str] = None
     vehicle_number: Optional[str] = None
     photo_url: Optional[str] = None
+    local_address: Optional[str] = None
+    permanent_address: Optional[str] = None
 
 
 class StudentOut(StudentBase):

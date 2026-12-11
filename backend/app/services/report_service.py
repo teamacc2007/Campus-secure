@@ -1,8 +1,11 @@
+import base64
+import os
 import secrets
+import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import desc, func
+from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.report import Report, ReportHistory
@@ -11,6 +14,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.schemas.report import (
     CLASSIFICATION_AUTHORISED,
+    CLASSIFICATION_UNAUTHORISED,
     STATUS_ACTION_TAKEN,
     STATUS_ESCALATED_TO_CSO,
     STATUS_PENDING_REVIEW,
@@ -19,10 +23,40 @@ from app.schemas.report import (
     ReportAuthorisedLookupOut,
     ReportCreate,
 )
+from app.services.notification_service import create_notification
 
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _persist_proof_photo(proof_photo: Optional[str]) -> Optional[str]:
+    if not proof_photo or not proof_photo.strip():
+        return None
+    raw = proof_photo.strip()
+    if raw.startswith("data:image/"):
+        try:
+            header, b64_part = raw.split(",", 1)
+            ext = "png" if "png" in header.lower() else "jpg"
+            raw_bytes = base64.b64decode(b64_part)
+            ts_str = _utcnow().strftime("%Y%m%d_%H%M%S")
+            filename = f"proof_{ts_str}_{uuid.uuid4().hex[:6]}.{ext}"
+            upload_path = os.path.abspath(
+                os.path.join(os.path.dirname(__file__), f"../../../uploads/proofs/{filename}")
+            )
+            public_path = os.path.abspath(
+                os.path.join(os.path.dirname(__file__), f"../../../public/faces/captured/{filename}")
+            )
+            os.makedirs(os.path.dirname(upload_path), exist_ok=True)
+            os.makedirs(os.path.dirname(public_path), exist_ok=True)
+            with open(upload_path, "wb") as f:
+                f.write(raw_bytes)
+            with open(public_path, "wb") as f:
+                f.write(raw_bytes)
+            return f"/faces/captured/{filename}"
+        except Exception:
+            return raw
+    return raw
 
 
 def _generate_unique_report_id(db: Session) -> str:
@@ -164,6 +198,7 @@ def create_report(db: Session, payload: ReportCreate, current_user: User) -> Rep
     now = _utcnow()
     report_id = _generate_unique_report_id(db)
     comments_text = (payload.comments or "").strip()
+    saved_proof = _persist_proof_photo(getattr(payload, "proof_photo", None))
     forward_to_cso = bool(getattr(payload, "notify_cso", False))
     initial_status = STATUS_ESCALATED_TO_CSO if forward_to_cso else STATUS_PENDING_REVIEW
 
@@ -177,6 +212,7 @@ def create_report(db: Session, payload: ReportCreate, current_user: User) -> Rep
         authorisation_details=auth_details,
         location_block=payload.location_block or "Main Gate",
         security_comments=comments_text,
+        proof_photo=saved_proof,
         reported_by_user_id=current_user.id,
         reported_by_name=current_user.full_name,
         reported_by_username=current_user.username,
@@ -196,7 +232,7 @@ def create_report(db: Session, payload: ReportCreate, current_user: User) -> Rep
         action_type="RESTRICTED",
         actor=current_user,
         comments=comments_text or (
-            f"Misbehave reported ({payload.classification}) and forwarded to Supervisor & CSO"
+            f"Misbehave reported ({payload.classification}) and forwarded to CSO, Manager & Supervisor"
             if forward_to_cso
             else f"Restricted ({payload.classification}) via Security Portal"
         ),
@@ -205,6 +241,26 @@ def create_report(db: Session, payload: ReportCreate, current_user: User) -> Rep
         timestamp=now,
     )
     db.commit()
+
+    # Route notifications per business rules:
+    # - Authorised person misbehaviour -> CSO, Manager, and Supervisor
+    # - Unauthorised -> CSO only
+    target_roles = (
+        ("cso", "manager", "supervisor")
+        if payload.classification == CLASSIFICATION_AUTHORISED
+        else ("cso",)
+    )
+    for target_role in target_roles:
+        create_notification(
+            db,
+            title="Misbehaviour Report" if payload.classification == CLASSIFICATION_AUTHORISED else "Unauthorised Alert",
+            message=f"{person_name} ({reg_num or mobile_number}) reported at {report.location_block}",
+            recipient_role=target_role,
+            notification_type="MISBEHAVIOUR" if payload.classification == CLASSIFICATION_AUTHORISED else "UNAUTHORISED",
+            reference_id=report.report_id,
+            metadata_json={"classification": payload.classification, "report_id": report.report_id},
+        )
+
     return _fetch_report_or_404(db, report.report_id)
 
 
@@ -216,9 +272,13 @@ def list_reports(
     limit: int = 100,
 ) -> List[Report]:
     query = db.query(Report).options(selectinload(Report.history))
-    # CSO sees ONLY notifications escalated by Supervisor
     if viewer_role == "cso":
-        query = query.filter(Report.escalated_at.isnot(None))
+        query = query.filter(
+            or_(Report.escalated_at.isnot(None), Report.classification == CLASSIFICATION_UNAUTHORISED)
+        )
+    elif viewer_role in ("supervisor", "manager"):
+        # Supervisor & Manager only see Authorised person misbehaviour (Unauthorised is CSO-only)
+        query = query.filter(Report.classification == CLASSIFICATION_AUTHORISED)
     if status_filter:
         query = query.filter(Report.status == status_filter.strip())
     if classification_filter:
@@ -228,10 +288,15 @@ def list_reports(
 
 def get_report(db: Session, report_id: str, viewer_role: Optional[str] = None) -> Report:
     report = _fetch_report_or_404(db, report_id)
-    if viewer_role == "cso" and report.escalated_at is None:
+    if viewer_role in ("supervisor", "manager") and report.classification != CLASSIFICATION_AUTHORISED:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only reports escalated by Supervisor are visible in the CSO Portal.",
+            detail="Unauthorised records are visible to CSO only.",
+        )
+    if viewer_role == "cso" and report.escalated_at is None and report.classification != CLASSIFICATION_UNAUTHORISED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only reports escalated to CSO are visible in the CSO Portal.",
         )
     return report
 
@@ -362,6 +427,11 @@ def take_cso_action(db: Session, report_id: str, comments: str, current_user: Us
 
 
 def revoke_report(db: Session, report_id: str, reason: str, current_user: User) -> Report:
+    if current_user.role != "cso":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only CSO can revoke reports.",
+        )
     report = _fetch_report_or_404(db, report_id)
 
     if report.status == STATUS_REVOKED:
@@ -373,11 +443,6 @@ def revoke_report(db: Session, report_id: str, reason: str, current_user: User) 
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This report is already closed (ACTION TAKEN) and cannot be revoked.",
-        )
-    if current_user.role == "cso" and report.status != STATUS_ESCALATED_TO_CSO:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="CSO can only revoke reports that have been ESCALATED TO CSO.",
         )
     if report.status not in (STATUS_PENDING_REVIEW, STATUS_ESCALATED_TO_CSO):
         raise HTTPException(
@@ -445,6 +510,7 @@ def create_direct_action_report(
         except HTTPException:
             pass
 
+    saved_proof = _persist_proof_photo(getattr(payload, "proof_photo", None))
     is_cso = current_user.role == "cso"
     report = Report(
         report_id=report_id,
@@ -456,6 +522,7 @@ def create_direct_action_report(
         authorisation_details=auth_details,
         location_block=payload.location_block or "Institution B Campus",
         security_comments=payload.notes or "",
+        proof_photo=saved_proof,
         reported_by_user_id=current_user.id,
         reported_by_name=current_user.full_name,
         reported_by_username=current_user.username,

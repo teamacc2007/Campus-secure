@@ -11,6 +11,16 @@ from app.main import app
 client = TestClient(app)
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _cleanup_access_log_sessions():
+    yield
+    from app.core.database import SessionLocal
+    from app.models.user_device import UserDeviceSession
+    with SessionLocal() as db:
+        db.query(UserDeviceSession).delete()
+        db.commit()
+
+
 @pytest.fixture
 def supervisor_token():
     res = client.post("/api/v1/auth/login", json={"username": "supervisor", "password": "12345"})
@@ -23,7 +33,19 @@ def security_token():
     return res.json()["access_token"]
 
 
-def test_log_access_and_supervisor_review(security_token, supervisor_token):
+@pytest.fixture
+def cso_token():
+    res = client.post("/api/v1/auth/login", json={"username": "cso", "password": "12345"})
+    return res.json()["access_token"]
+
+
+@pytest.fixture
+def manager_token():
+    res = client.post("/api/v1/auth/login", json={"username": "manager", "password": "12345"})
+    return res.json()["access_token"]
+
+
+def test_log_access_and_cso_only_unauthorized_alerts_and_revoke(security_token, supervisor_token, cso_token, manager_token):
     # 1. Guard logs an unauthorized attempt
     log_payload = {
         "person_type": "Unauthorized",
@@ -43,25 +65,36 @@ def test_log_access_and_supervisor_review(security_token, supervisor_token):
     log_id = log_entry["id"]
     assert log_entry["review_status"] == "Pending Verification"
 
-    # 2. Supervisor checks pending alerts
+    # 2. Supervisor & Manager CANNOT view unauthorized alerts; CSO CAN
     sup_headers = {"Authorization": f"Bearer {supervisor_token}"}
-    alerts_res = client.get("/api/v1/access-logs/alerts", headers=sup_headers)
+    cso_headers = {"Authorization": f"Bearer {cso_token}"}
+    mgr_headers = {"Authorization": f"Bearer {manager_token}"}
+    assert client.get("/api/v1/access-logs/alerts", headers=sup_headers).status_code == 403
+    assert client.get("/api/v1/access-logs/alerts", headers=mgr_headers).status_code == 403
+    alerts_res = client.get("/api/v1/access-logs/alerts", headers=cso_headers)
     assert alerts_res.status_code == 200
     alerts = alerts_res.json()
     assert any(a["id"] == log_id for a in alerts)
 
-    # 3. Supervisor reviews and marks as Unauthorised / Revoked
+    # 3. Supervisor CANNOT revoke; only CSO can revoke
+    sup_revoke = client.post(
+        f"/api/v1/access-logs/{log_id}/review",
+        json={"action_type": "Revoked", "reason": "Supervisor should not revoke"},
+        headers=sup_headers,
+    )
+    assert sup_revoke.status_code == 403
+
+    # 4. CSO reviews and marks as Revoked
     review_res = client.post(
         f"/api/v1/access-logs/{log_id}/review",
-        json={"action_type": "Unauthorised", "reason": "Confirmed non-student after verification with warden"},
-        headers=sup_headers,
+        json={"action_type": "Revoked", "reason": "Verified and cleared by CSO"},
+        headers=cso_headers,
     )
     assert review_res.status_code == 200
     reviewed_entry = review_res.json()
-    assert reviewed_entry["review_status"] == "Unauthorised"
-    assert reviewed_entry["verification_status"] == "Unauthorized"
+    assert reviewed_entry["review_status"] == "Revoked"
     assert len(reviewed_entry["review_actions"]) >= 1
-    assert reviewed_entry["review_actions"][-1]["type"] == "Unauthorised"
+    assert reviewed_entry["review_actions"][-1]["type"] == "Revoked"
 
 
 def test_unauthorized_count_endpoint():
@@ -85,8 +118,16 @@ def test_supervisor_assigned_guards():
     assert any(g["name"] == "G. Selvam" for g in guards)
 
 
-def test_supervisor_unauthorized_records_filtering(supervisor_token):
-    headers = {"Authorization": f"Bearer {supervisor_token}"}
+def test_cso_unauthorized_records_filtering_and_supervisor_blocked(cso_token, supervisor_token, manager_token):
+    # Supervisor and Manager are blocked from unauthorized records
+    assert client.get("/api/v1/access-logs/supervisor-unauthorized", headers={"Authorization": f"Bearer {supervisor_token}"}).status_code == 403
+    assert client.get("/api/v1/access-logs/supervisor-unauthorized", headers={"Authorization": f"Bearer {manager_token}"}).status_code == 403
+    assert all(
+        r["verification_status"] != "Unauthorized"
+        for r in client.get("/api/v1/access-logs/", headers={"Authorization": f"Bearer {manager_token}"}).json()
+    )
+
+    headers = {"Authorization": f"Bearer {cso_token}"}
     
     # 1. Option 1: All unauthorized records
     res_all = client.get("/api/v1/access-logs/supervisor-unauthorized", headers=headers)

@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { API_BASE_URL } from "./apiConfig";
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
+import { getPhotoDeviationClass } from "./photoTheme";
 import { nowLocalAuditTimestamps } from "./timeUtils";
 import {
   AlertTriangle,
@@ -280,6 +281,9 @@ export function ManualAddStudent({
   const [vehicleNumber, setVehicleNumber] = useState("TN-45-AZ-9988");
   const [boardingPoint, setBoardingPoint] = useState("Trichy Central Junction");
   const [routeNumber, setRouteNumber] = useState("Route M-14");
+  const [localAddress, setLocalAddress] = useState("");
+  const [permanentAddress, setPermanentAddress] = useState("");
+  const [sameAsLocalAddress, setSameAsLocalAddress] = useState(false);
   const [enrollmentComment, setEnrollmentComment] = useState("");
 
   // Photo state
@@ -411,6 +415,8 @@ export function ManualAddStudent({
         vehicleNumber: accommodationType === "Day Scholar" && transportationType === "Own Vehicle" ? vehicleNumber : undefined,
         boardingPoint: accommodationType === "Day Scholar" && transportationType === "College Bus" ? boardingPoint : undefined,
         routeNumber: accommodationType === "Day Scholar" && transportationType === "College Bus" ? routeNumber : undefined,
+        localAddress: localAddress.trim() || undefined,
+        permanentAddress: (sameAsLocalAddress ? localAddress : permanentAddress).trim() || undefined,
         photo: finalPhoto,
       };
 
@@ -447,10 +453,14 @@ export function ManualAddStudent({
                 { field: "Boarding Point", oldVal: "(New Record)", newVal: boardingPoint },
                 { field: "Route Number", oldVal: "(New Record)", newVal: routeNumber },
               ]
-            : [
-                { field: "Hostel Name", oldVal: "(New Record)", newVal: hostelName },
-                { field: "Room Number", oldVal: "(New Record)", newVal: roomNumber },
-              ]),
+              : [
+                  { field: "Hostel Name", oldVal: "(New Record)", newVal: hostelName },
+                  { field: "Room Number", oldVal: "(New Record)", newVal: roomNumber },
+                ]),
+          ...(localAddress.trim() ? [{ field: "Local Address", oldVal: "(New Record)", newVal: localAddress.trim() }] : []),
+          ...((sameAsLocalAddress ? localAddress : permanentAddress).trim()
+            ? [{ field: "Permanent Address", oldVal: "(New Record)", newVal: (sameAsLocalAddress ? localAddress : permanentAddress).trim() }]
+            : []),
         ],
       };
 
@@ -493,7 +503,12 @@ export function ManualAddStudent({
                 <img
                   src={createdStudent.photo}
                   alt={createdStudent.name}
-                  style={{ width: "110px", height: "110px", borderRadius: "14px", objectFit: "cover", border: "3px solid #22c55e" }}
+                  className={getPhotoDeviationClass({
+                    accommodationType: createdStudent.accommodationType,
+                    transportationType: createdStudent.transportationType,
+                    routeNumber: createdStudent.routeNumber,
+                  })}
+                  style={{ width: "110px", height: "110px", borderRadius: "14px", objectFit: "cover" }}
                 />
               </div>
             )}
@@ -534,6 +549,9 @@ export function ManualAddStudent({
                   setName("");
                   setRegisterNumber("");
                   setPhotoUrl(null);
+                  setLocalAddress("");
+                  setPermanentAddress("");
+                  setSameAsLocalAddress(false);
                   setEnrollmentComment("");
                 }}
               >
@@ -718,6 +736,51 @@ export function ManualAddStudent({
             </>
           )}
 
+          <label className="field">
+            <span>Local Address</span>
+            <textarea
+              rows={2}
+              value={localAddress}
+              onChange={e => {
+                const nextLocal = e.target.value;
+                setLocalAddress(nextLocal);
+                if (sameAsLocalAddress) {
+                  setPermanentAddress(nextLocal);
+                }
+              }}
+              placeholder="Enter current / local residential address"
+            />
+          </label>
+
+          <div className="field">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+              <span>Permanent Address</span>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11px", fontWeight: "600", color: "#2563eb", cursor: "pointer", textTransform: "none" }}>
+                <input
+                  type="checkbox"
+                  checked={sameAsLocalAddress}
+                  onChange={e => {
+                    const checked = e.target.checked;
+                    setSameAsLocalAddress(checked);
+                    if (checked) {
+                      setPermanentAddress(localAddress);
+                    }
+                  }}
+                />
+                Same as Local Address
+              </label>
+            </div>
+            <textarea
+              rows={2}
+              value={sameAsLocalAddress ? localAddress : permanentAddress}
+              onChange={e => {
+                setSameAsLocalAddress(false);
+                setPermanentAddress(e.target.value);
+              }}
+              placeholder="Enter permanent home address"
+            />
+          </div>
+
           {/* Student Photo Upload & Live Camera Options */}
           <div style={{ marginTop: "12px" }}>
             <span style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "6px" }}>
@@ -745,7 +808,15 @@ export function ManualAddStudent({
               <div className="photo-preview-wrap">
                 {photoUrl ? (
                   <>
-                    <img src={photoUrl} alt="Preview" className="photo-preview-img" />
+                    <img
+                      src={photoUrl}
+                      alt="Preview"
+                      className={`photo-preview-img ${getPhotoDeviationClass({
+                        accommodationType,
+                        transportationType: accommodationType === "Day Scholar" ? transportationType : undefined,
+                        routeNumber: accommodationType === "Day Scholar" && transportationType === "College Bus" ? routeNumber : undefined,
+                      })}`}
+                    />
                     <button type="button" className="text-action" onClick={() => setPhotoUrl(null)}>
                       Remove / Choose another photo
                     </button>
@@ -774,7 +845,15 @@ export function ManualAddStudent({
               <div style={{ marginBottom: "14px" }}>
                 {photoUrl ? (
                   <div className="photo-preview-wrap">
-                    <img src={photoUrl} alt="Captured" className="photo-preview-img" />
+                    <img
+                      src={photoUrl}
+                      alt="Captured"
+                      className={`photo-preview-img ${getPhotoDeviationClass({
+                        accommodationType,
+                        transportationType: accommodationType === "Day Scholar" ? transportationType : undefined,
+                        routeNumber: accommodationType === "Day Scholar" && transportationType === "College Bus" ? routeNumber : undefined,
+                      })}`}
+                    />
                     <button
                       type="button"
                       className="btn secondary"
@@ -955,6 +1034,8 @@ export function ManagerStudentDirectory({
               photo: item.photo_url,
               phoneNumber: item.phone_number || item.contact_number,
               contactNumber: item.contact_number,
+              localAddress: item.local_address,
+              permanentAddress: item.permanent_address,
               section: item.section || "A",
               classCode: item.class_code || computeClassCode(item.department, item.year_roman, item.section || "A", item.register_number),
             }));
@@ -1093,6 +1174,8 @@ export function ManagerStudentDirectory({
     checkField("Vehicle Number", editingStudent.vehicleNumber, draft.vehicleNumber);
     checkField("Boarding Point", editingStudent.boardingPoint, draft.boardingPoint);
     checkField("Route Number", editingStudent.routeNumber, draft.routeNumber);
+    checkField("Local Address", editingStudent.localAddress, draft.localAddress);
+    checkField("Permanent Address", editingStudent.permanentAddress, draft.permanentAddress);
 
     // Recompute class code
     const updatedClass = computeClassCode(draft.department, draft.year, draft.section || "C", draft.registerNumber);
@@ -1521,12 +1604,16 @@ export function ManagerStudentDirectory({
                           <img
                             src={student.photo}
                             alt={student.name}
+                            className={getPhotoDeviationClass({
+                              accommodationType: student.accommodationType,
+                              transportationType: student.transportationType,
+                              routeNumber: student.routeNumber,
+                            })}
                             style={{
                               width: "36px",
                               height: "36px",
                               borderRadius: "50%",
                               objectFit: "cover",
-                              border: "1px solid #e2e8f0",
                               display: "inline-block",
                             }}
                             onError={e => {
@@ -1535,6 +1622,11 @@ export function ManagerStudentDirectory({
                           />
                         ) : (
                           <div
+                            className={getPhotoDeviationClass({
+                              accommodationType: student.accommodationType,
+                              transportationType: student.transportationType,
+                              routeNumber: student.routeNumber,
+                            })}
                             style={{
                               width: "36px",
                               height: "36px",
@@ -1805,6 +1897,40 @@ export function ManagerStudentDirectory({
                     </label>
                   </>
                 )}
+
+                <label className="field" style={{ marginTop: "8px" }}>
+                  <span>Local Address</span>
+                  <textarea
+                    rows={2}
+                    value={draft.localAddress || ""}
+                    onChange={e => setDraft({ ...draft, localAddress: e.target.value })}
+                    placeholder="Enter local address"
+                  />
+                </label>
+
+                <div className="field" style={{ marginTop: "8px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                    <span>Permanent Address</span>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "11px", fontWeight: "600", color: "#2563eb", cursor: "pointer", textTransform: "none" }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draft.localAddress && draft.permanentAddress === draft.localAddress)}
+                        onChange={e => {
+                          if (e.target.checked) {
+                            setDraft({ ...draft, permanentAddress: draft.localAddress || "" });
+                          }
+                        }}
+                      />
+                      Same as Local Address
+                    </label>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={draft.permanentAddress || ""}
+                    onChange={e => setDraft({ ...draft, permanentAddress: e.target.value })}
+                    placeholder="Enter permanent address"
+                  />
+                </div>
 
                 <label className="field" style={{ marginTop: "8px" }}>
                   <span>Comment / Reason for Edit <b>*</b></span>

@@ -43,6 +43,25 @@ def get_current_user(
             detail="User not found or account is deactivated.",
         )
 
+    token_device_id = payload.get("device_id")
+    if token_device_id:
+        from app.models.user_device import UserDeviceSession
+        active_sess = (
+            db.query(UserDeviceSession)
+            .filter(
+                UserDeviceSession.user_id == user.id,
+                UserDeviceSession.device_id == token_device_id,
+                UserDeviceSession.is_active.is_(True),
+            )
+            .first()
+        )
+        if not active_sess:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session has been logged out on this device.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
     return user
 
 

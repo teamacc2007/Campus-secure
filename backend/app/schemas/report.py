@@ -18,6 +18,7 @@ class ReportCreate(BaseModel):
     register_number: Optional[str] = Field(default=None, max_length=100)
     location_block: Optional[str] = Field(default="Main Gate", max_length=150)
     comments: Optional[str] = Field(default="", max_length=4000)
+    proof_photo: Optional[str] = Field(default=None)
     notify_cso: bool = Field(default=False)
     client_submission_id: Optional[str] = Field(default=None, max_length=128)
 
@@ -68,6 +69,7 @@ class DirectActionReportCreate(BaseModel):
     location_block: Optional[str] = Field(default="Institution B Campus", max_length=150)
     action_taken: str = Field(..., min_length=1, max_length=4000)
     notes: Optional[str] = Field(default="", max_length=4000)
+    proof_photo: Optional[str] = Field(default=None)
     client_submission_id: Optional[str] = Field(default=None, max_length=128)
 
     @field_validator("action_taken")
@@ -130,6 +132,7 @@ class ReportOut(BaseModel):
     authorisation_details: Optional[Dict[str, Any]] = None
     location_block: str
     security_comments: str
+    proof_photo: Optional[str] = None
 
     reported_by_user_id: Optional[int] = None
     reported_by_name: str

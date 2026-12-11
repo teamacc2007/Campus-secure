@@ -21,6 +21,10 @@ class MatchedPerson(BaseModel):
     residence_type: Optional[str] = None
     hostel_name: Optional[str] = None
     room_number: Optional[str] = None
+    transportation_type: Optional[str] = None
+    bus_route: Optional[str] = None
+    bus_boarding_point: Optional[str] = None
+    vehicle_number: Optional[str] = None
     designation: Optional[str] = None
     photo_url: Optional[str] = None
     similarity_score: float

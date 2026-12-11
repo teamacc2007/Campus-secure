@@ -32,6 +32,8 @@ class Student(Base):
 
     # Day Scholar Details
     residential_address = Column(Text, nullable=True)
+    local_address = Column(Text, nullable=True)
+    permanent_address = Column(Text, nullable=True)
     contact_number = Column(String(50), nullable=True)
     phone_number = Column(String(50), nullable=True)
     transportation_type = Column(String(50), nullable=True)  # College Bus, Own Vehicle, Other

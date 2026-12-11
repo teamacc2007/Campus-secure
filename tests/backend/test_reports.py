@@ -72,6 +72,14 @@ def client_and_tokens(tmp_path):
                 role="warden",
                 is_active=True,
             ),
+            User(
+                username="manager_1",
+                email="manager@srmtrichy.edu.in",
+                full_name="Priya Manager",
+                hashed_password=pw_hash,
+                role="manager",
+                is_active=True,
+            ),
         ]
         db.add_all(users)
         student = Student(
@@ -176,26 +184,33 @@ def test_direct_restrict_without_comments_supervisor_routing_and_cso_isolation(c
     assert r2["security_comments"] == ""
     assert r2["status"] == "PENDING REVIEW"
 
-    # Supervisor sees both PENDING REVIEW restrictions immediately
+    # Supervisor sees only AUTHORISED reports (NOT UNAUTHORISED)
     sup_list = client.get("/api/v1/reports/", headers=_auth(tokens["supervisor"])).json()
-    assert len(sup_list) == 2
+    assert [r["report_id"] for r in sup_list] == [r1["report_id"]]
+    assert client.get(f"/api/v1/reports/{r2['report_id']}", headers=_auth(tokens["supervisor"])).status_code == 403
 
-    # CSO MUST NOT see unescalated restrictions yet
+    # Manager sees only AUTHORISED reports (NOT UNAUTHORISED)
+    mgr_list = client.get("/api/v1/reports/", headers=_auth(tokens["manager"])).json()
+    assert [r["report_id"] for r in mgr_list] == [r1["report_id"]]
+    assert client.get(f"/api/v1/reports/{r2['report_id']}", headers=_auth(tokens["manager"])).status_code == 403
+
+    # CSO sees UNAUTHORISED immediately, and MUST NOT see unescalated AUTHORISED yet
     cso_list = client.get("/api/v1/reports/", headers=_auth(tokens["cso"])).json()
-    assert len(cso_list) == 0
+    assert [r["report_id"] for r in cso_list] == [r2["report_id"]]
     assert client.get(f"/api/v1/reports/{r1['report_id']}", headers=_auth(tokens["cso"])).status_code == 403
 
 
-def test_supervisor_maintenance_escalate_cso_action_and_revoke_immutability(client_and_tokens):
+def test_supervisor_maintenance_escalate_cso_action_and_cso_only_revoke(client_and_tokens):
     client, tokens = client_and_tokens
 
     r1 = client.post(
         "/api/v1/reports/",
         headers=_auth(tokens["security"]),
         json={
-            "classification": "UNAUTHORISED",
-            "person_name": "Suresh Outsider",
-            "mobile_number": "9876511111",
+            "classification": "AUTHORISED",
+            "register_number": "22MBBS041",
+            "comments": "Gate issue",
+            "proof_photo": "https://example.com/proof.jpg",
         },
     ).json()
     r2 = client.post(
@@ -209,6 +224,7 @@ def test_supervisor_maintenance_escalate_cso_action_and_revoke_immutability(clie
 
     rid1 = r1["report_id"]
     rid2 = r2["report_id"]
+    assert r1["proof_photo"] == "https://example.com/proof.jpg"
 
     # RBAC checks
     assert client.get("/api/v1/reports/", headers=_auth(tokens["warden"])).status_code == 403
@@ -216,6 +232,8 @@ def test_supervisor_maintenance_escalate_cso_action_and_revoke_immutability(clie
     assert client.post(f"/api/v1/reports/{rid1}/action", headers=_auth(tokens["supervisor"]), json={"comments": "Try"}).status_code == 403
     # CSO cannot take action on unescalated report
     assert client.post(f"/api/v1/reports/{rid1}/action", headers=_auth(tokens["cso"]), json={"comments": "Try"}).status_code == 409
+    # Supervisor CANNOT revoke reports (CSO-only)
+    assert client.post(f"/api/v1/reports/{rid2}/revoke", headers=_auth(tokens["supervisor"]), json={"reason": "Supervisor try"}).status_code == 403
 
     # Supervisor records MAINTENANCE note cleanly without changing PENDING REVIEW status
     maint_res = client.post(
@@ -254,15 +272,42 @@ def test_supervisor_maintenance_escalate_cso_action_and_revoke_immutability(clie
     # Closed report cannot be revoked
     assert client.post(f"/api/v1/reports/{rid1}/revoke", headers=_auth(tokens["cso"]), json={"reason": "Late"}).status_code == 409
 
-    # Supervisor revokes rid2 with Tamil reason
+    # CSO revokes rid2 with Tamil reason
     rev_res = client.post(
         f"/api/v1/reports/{rid2}/revoke",
-        headers=_auth(tokens["supervisor"]),
+        headers=_auth(tokens["cso"]),
         json={"reason": "தவறான பதிவு - cleared at gate"},
     )
     assert rev_res.status_code == 200
     assert rev_res.json()["status"] == "REVOKED"
     assert client.post(f"/api/v1/reports/{rid2}/escalate", headers=_auth(tokens["supervisor"]), json={"comments": "Reopen"}).status_code == 409
+
+
+def test_cso_blocked_from_student_data_and_manager_student_addresses(client_and_tokens):
+    client, tokens = client_and_tokens
+    # CSO cannot access student endpoints
+    assert client.get("/api/v1/students/", headers=_auth(tokens["cso"])).status_code == 403
+    assert client.get("/api/v1/students/by-register/22MBBS041", headers=_auth(tokens["cso"])).status_code == 403
+
+    # Manager can create student with local_address and permanent_address
+    res = client.post(
+        "/api/v1/students/",
+        headers=_auth(tokens["manager"]),
+        json={
+            "register_number": "24IT999",
+            "name": "Address Test Student",
+            "department": "IT",
+            "year_roman": "I",
+            "batch": "2024-2028",
+            "residence_type": "Day Scholar",
+            "local_address": "10, Anna Nagar, Trichy",
+            "permanent_address": "10, Anna Nagar, Trichy",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["local_address"] == "10, Anna Nagar, Trichy"
+    assert body["permanent_address"] == "10, Anna Nagar, Trichy"
 
 
 def test_cso_and_supervisor_direct_action_report(client_and_tokens):
@@ -308,11 +353,13 @@ def test_cso_and_supervisor_direct_action_report(client_and_tokens):
     assert cso_body["status"] == "ACTION TAKEN"
     assert cso_body["cso_comments"] == "Escorted person off campus and logged incident."
 
-    # Both stored reports appear in Supervisor and CSO report feeds
+    # CSO feed sees both; Supervisor feed sees only AUTHORISED (UNAUTHORISED is CSO-only)
     cso_feed = client.get("/api/v1/reports/", headers=_auth(tokens["cso"])).json()
     sup_feed = client.get("/api/v1/reports/", headers=_auth(tokens["supervisor"])).json()
+    mgr_feed = client.get("/api/v1/reports/", headers=_auth(tokens["manager"])).json()
     assert {r["report_id"] for r in cso_feed} == {sup_body["report_id"], cso_body["report_id"]}
-    assert {r["report_id"] for r in sup_feed} == {sup_body["report_id"], cso_body["report_id"]}
+    assert {r["report_id"] for r in sup_feed} == {sup_body["report_id"]}
+    assert {r["report_id"] for r in mgr_feed} == {sup_body["report_id"]}
 
 
 def test_misbehave_notify_cso_forwards_to_supervisor_and_cso(client_and_tokens):
@@ -334,10 +381,12 @@ def test_misbehave_notify_cso_forwards_to_supervisor_and_cso(client_and_tokens):
     assert created["status"] == "ESCALATED TO CSO"
     assert created["escalated_at"] is not None
 
-    # Immediately visible to BOTH Supervisor and CSO
+    # Immediately visible to CSO, Manager, and Supervisor
     sup_list = client.get("/api/v1/reports/", headers=_auth(tokens["supervisor"])).json()
+    mgr_list = client.get("/api/v1/reports/", headers=_auth(tokens["manager"])).json()
     cso_list = client.get("/api/v1/reports/", headers=_auth(tokens["cso"])).json()
     assert any(r["report_id"] == created["report_id"] for r in sup_list)
+    assert any(r["report_id"] == created["report_id"] for r in mgr_list)
     assert any(r["report_id"] == created["report_id"] for r in cso_list)
 
     # CSO can directly record action taken on it

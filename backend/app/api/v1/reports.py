@@ -33,7 +33,7 @@ def lookup_authorised_record(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_exact_roles(current_user, ("security", "supervisor", "cso"))
+    _require_exact_roles(current_user, ("security", "supervisor", "cso", "manager"))
     return report_service.get_authorised_lookup(db, identifier)
 
 
@@ -65,7 +65,7 @@ def list_reports(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_exact_roles(current_user, ("security", "supervisor", "cso"))
+    _require_exact_roles(current_user, ("security", "supervisor", "cso", "manager"))
     return report_service.list_reports(
         db,
         viewer_role=current_user.role,
@@ -81,7 +81,7 @@ def get_report(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_exact_roles(current_user, ("security", "supervisor", "cso"))
+    _require_exact_roles(current_user, ("security", "supervisor", "cso", "manager"))
     return report_service.get_report(db, report_id, viewer_role=current_user.role)
 
 
@@ -125,5 +125,5 @@ def revoke_report(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_exact_roles(current_user, ("supervisor", "cso"))
+    _require_exact_roles(current_user, ("cso",))
     return report_service.revoke_report(db, report_id, payload.reason or "", current_user)

@@ -39,6 +39,8 @@ def ensure_accommodation_columns():
                 ("accommodation_notes", "TEXT"),
                 ("residence_updated_at", "DATETIME"),
                 ("residence_updated_by", "VARCHAR(100)"),
+                ("local_address", "TEXT"),
+                ("permanent_address", "TEXT"),
             ]
             if engine.url.drivername.startswith("sqlite"):
                 res = conn.exec_driver_sql("PRAGMA table_info(students)").fetchall()
@@ -53,6 +55,7 @@ def ensure_accommodation_columns():
                     ("maintenance_by_name", "VARCHAR(150)"),
                     ("maintenance_by_id", "VARCHAR(100)"),
                     ("maintenance_at", "DATETIME"),
+                    ("proof_photo", "TEXT"),
                 ]:
                     if rpt_cols and col_name not in rpt_cols:
                         conn.exec_driver_sql(f"ALTER TABLE reports ADD COLUMN {col_name} {col_type}")

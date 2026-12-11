@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent,
 import * as XLSX from "xlsx";
 import { API_BASE_URL } from "./apiConfig";
 import { getInitialLocalSession, getOrCreateDeviceId, getStoredSession, saveSession, clearSession, type StoredSession } from "./authSession";
+import { getPhotoDeviationClass, getPhotoDeviationLabel, resolvePhotoDeviationCategory } from "./photoTheme";
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
 import {
@@ -230,6 +231,8 @@ export type StudentMatch = {
   pgContact?: string;
   distanceFromCampus?: string;
   residentialAddress?: string;
+  localAddress?: string;
+  permanentAddress?: string;
   contactNumber?: string;
   phoneNumber?: string;
   transportationType?: "College Bus" | "Own Vehicle" | "Other";
@@ -798,7 +801,6 @@ function BottomNav({ role, active, go }: { role: Role; active: Screen; go: (scre
     cso: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
       { screen: "scan", label: "Scan", icon: <ScanFace size={20} /> },
-      { screen: "audit", label: "Records", icon: <FileClock size={20} /> },
       { screen: "campus-entries", label: "Entries", icon: <DoorOpen size={20} /> },
       { screen: "alerts", label: "Alerts", icon: <Bell size={20} /> },
     ],
@@ -857,7 +859,16 @@ function Login({ enter, go }: { enter: (role: Role, session?: StoredSession) => 
         body: JSON.stringify({ username: normalizedPhone, password, device_id: deviceId }),
       });
       if (!res.ok) {
-        setError("Incorrect mobile number or password. Please try again.");
+        let errMessage = "Incorrect mobile number or password. Please try again.";
+        try {
+          const errBody = await res.json();
+          if (typeof errBody?.detail === "string" && errBody.detail.trim()) {
+            errMessage = errBody.detail;
+          }
+        } catch {
+          // keep default message
+        }
+        setError(errMessage);
         setSubmitting(false);
         return;
       }
@@ -1370,6 +1381,10 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                     accommodationType: (mp.residence_type as any) || student.accommodationType,
                     hostelName: mp.hostel_name || student.hostelName,
                     roomNumber: mp.room_number || student.roomNumber,
+                    transportationType: (mp.transportation_type as any) || student.transportationType,
+                    routeNumber: mp.bus_route || student.routeNumber,
+                    boardingPoint: mp.bus_boarding_point || student.boardingPoint,
+                    vehicleNumber: mp.vehicle_number || student.vehicleNumber,
                   };
                 }
               }
@@ -1490,6 +1505,10 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                   accommodationType: (mp.residence_type === "PG" ? "PG" : mp.residence_type?.toLowerCase().includes("hostel") ? "Hosteller" : found.accommodationType) as any,
                   hostelName: mp.hostel_name || found.hostelName,
                   roomNumber: mp.room_number || found.roomNumber,
+                  transportationType: (mp.transportation_type as any) || found.transportationType,
+                  routeNumber: mp.bus_route || found.routeNumber,
+                  boardingPoint: mp.bus_boarding_point || found.boardingPoint,
+                  vehicleNumber: mp.vehicle_number || found.vehicleNumber,
                 };
               }
             }
@@ -1555,7 +1574,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
           <section className="info-card alert-intruder-card">
             <div className="card-kicker"><Camera size={15} />{tr("CAPTURED INTRUDER PHOTOGRAPH", "பதிவு செய்யப்பட்ட நபரின் புகைப்படம்")}</div>
             <div className="alert-intruder-detail-preview">
-              <img src={selectedHistoryRecord.photo} alt="Captured Intruder" className="alert-detail-photo" />
+              <img src={selectedHistoryRecord.photo} alt="Captured Intruder" className="alert-detail-photo photo-ring-unauthorised" />
               <div className="alert-detail-photo-meta">
                 <Status tone="red">{tr("LIVE CAMERA CAPTURE", "நேரலை கேமரா பதிவு")}</Status>
                 <p>{tr(`Captured during facial scan at ${selectedHistoryRecord.block}`, `${selectedHistoryRecord.block} பகுதியில் முக ஸ்கேன் போது எடுக்கப்பட்டது`)}</p>
@@ -1635,7 +1654,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                     <img
                       src={item.photo}
                       alt="Unrecognized person"
-                      className="scan-history-photo"
+                      className="scan-history-photo photo-ring-unauthorised"
                       onError={(e) => {
                         e.currentTarget.style.display = "none";
                         const parent = e.currentTarget.parentElement;
@@ -1692,6 +1711,142 @@ function buildActionReportAuditLog(report: SecurityReport, role: "cso" | "superv
   };
 }
 
+function ProofPhotoPicker({
+  photo,
+  onChangePhoto,
+  label,
+}: {
+  photo: string | null;
+  onChangePhoto: (next: string | null) => void;
+  label?: string;
+}) {
+  const { tr } = useLanguage();
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+    }
+    setCameraOpen(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, []);
+
+  const startCamera = async () => {
+    setCameraError("");
+    try {
+      await ensureCameraPermission();
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error(tr("Camera not supported on this device.", "இந்தச் சாதனத்தில் கேமரா ஆதரிக்கப்படவில்லை."));
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 60);
+    } catch (err: any) {
+      setCameraError(err?.message || tr("Unable to open camera. You can upload a photo instead.", "கேமராவைத் திறக்க முடியவில்லை. அதற்குப் பதிலாக படத்தைப் பதிவேற்றவும்."));
+      setCameraOpen(false);
+    }
+  };
+
+  const snapPhoto = () => {
+    if (!videoRef.current) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = videoRef.current.videoWidth || 640;
+    canvas.height = videoRef.current.videoHeight || 480;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+      onChangePhoto(canvas.toDataURL("image/jpeg", 0.88));
+      stopCamera();
+    }
+  };
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = evt => {
+      if (typeof evt.target?.result === "string") {
+        onChangePhoto(evt.target.result);
+        stopCamera();
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div className="proof-photo-picker" style={{ textAlign: "left", marginTop: 8 }}>
+      <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#334155", marginBottom: 6 }}>
+        {label || tr("Proof Picture (Upload or Take Photo)", "ஆதாரப் படம் (பதிவேற்று அல்லது புகைப்படம் எடு)")}
+      </span>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <label className="btn btn-secondary" style={{ cursor: "pointer", flex: "1 1 130px", justifyContent: "center", fontSize: 12 }}>
+          <ImagePlus size={15} />
+          {tr("Upload Photo", "படம் பதிவேற்று")}
+          <input type="file" accept="image/*" onChange={handleFileChange} style={{ display: "none" }} />
+        </label>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ flex: "1 1 130px", justifyContent: "center", fontSize: 12 }}
+          onClick={() => (cameraOpen ? stopCamera() : void startCamera())}
+        >
+          <Camera size={15} />
+          {cameraOpen ? tr("Close Camera", "கேமரா மூடு") : tr("Take Photo", "புகைப்படம் எடு")}
+        </button>
+      </div>
+      {cameraError && (
+        <small style={{ display: "block", color: "#dc2626", fontSize: 11, marginTop: 6 }}>{cameraError}</small>
+      )}
+      {cameraOpen && (
+        <div style={{ marginTop: 8, borderRadius: 10, overflow: "hidden", border: "1px solid #cbd5e1", background: "#0f172a" }}>
+          <video ref={videoRef} autoPlay playsInline muted style={{ width: "100%", maxHeight: 190, objectFit: "cover", display: "block" }} />
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: "100%", borderRadius: 0 }}
+            onClick={snapPhoto}
+          >
+            <Camera size={15} />
+            {tr("Capture Proof Photo", "ஆதாரப் படத்தை எடு")}
+          </button>
+        </div>
+      )}
+      {photo && (
+        <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+          <img src={photo} alt="Proof preview" style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 8, border: "2px solid #cbd5e1" }} />
+          <div style={{ flex: 1, fontSize: 12, color: "#334155" }}>
+            <strong>{tr("Proof photo attached", "ஆதாரப் படம் இணைக்கப்பட்டது")}</strong>
+          </div>
+          <button type="button" className="text-action" onClick={() => onChangePhoto(null)}>
+            {tr("Remove", "நீக்கு")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SecurityActionConfirmDialog({
   open,
   title,
@@ -1700,6 +1855,13 @@ function SecurityActionConfirmDialog({
   summaryDetail,
   confirmLabel,
   busy = false,
+  showVoiceComment = false,
+  commentValue = "",
+  onChangeComment,
+  commentPlaceholder,
+  showProofPhoto = false,
+  proofPhoto = null,
+  onChangeProofPhoto,
   onCancel,
   onConfirm,
 }: {
@@ -1710,6 +1872,13 @@ function SecurityActionConfirmDialog({
   summaryDetail?: string;
   confirmLabel: string;
   busy?: boolean;
+  showVoiceComment?: boolean;
+  commentValue?: string;
+  onChangeComment?: (next: string) => void;
+  commentPlaceholder?: string;
+  showProofPhoto?: boolean;
+  proofPhoto?: string | null;
+  onChangeProofPhoto?: (next: string | null) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -1723,6 +1892,7 @@ function SecurityActionConfirmDialog({
         aria-modal="true"
         aria-labelledby="security-confirm-dialog-title"
         onClick={(e) => e.stopPropagation()}
+        style={{ maxHeight: "90vh", overflowY: "auto" }}
       >
         <div className="dialog-icon danger"><ShieldAlert size={22} /></div>
         <h2 id="security-confirm-dialog-title">{title}</h2>
@@ -1731,6 +1901,21 @@ function SecurityActionConfirmDialog({
           <strong>{summaryTitle}</strong>
           {summaryDetail && <span>{summaryDetail}</span>}
         </div>
+        {showVoiceComment && onChangeComment && (
+          <label className="field" style={{ textAlign: "left", marginTop: 10 }}>
+            <span>{tr("Voice / Text Comment", "குரல் / உரை கருத்து")}</span>
+            <VoiceCommentField
+              fieldId="security-confirm-voice-comment"
+              value={commentValue}
+              onChangeValue={onChangeComment}
+              rows={3}
+              placeholder={commentPlaceholder || tr("Speak or type security observation (English or தமிழ்)...", "பாதுகாப்புக் கருத்தைப் பேசவும் அல்லது தட்டச்சு செய்யவும்...")}
+            />
+          </label>
+        )}
+        {showProofPhoto && onChangeProofPhoto && (
+          <ProofPhotoPicker photo={proofPhoto} onChangePhoto={onChangeProofPhoto} />
+        )}
         <div className="dialog-actions">
           <Button variant="secondary" onClick={onCancel} disabled={busy}>
             {tr("Cancel", "ரத்து செய்")}
@@ -1757,9 +1942,9 @@ function MisbehaveForwardedView({
       <div className="success-symbol warning-symbol">
         <ShieldAlert size={38} />
       </div>
-      <Status tone="amber">{tr("SUPERVISOR & CSO NOTIFIED", "மேற்பார்வையாளர் & CSO-க்கு தெரிவிக்கப்பட்டது")}</Status>
-      <h1>{tr("Misbehave report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")}</h1>
-      <p>{tr("The misbehave report has been forwarded to the Campus Supervisor and CSO.", "தவறான நடத்தை புகார் வளாக மேற்பார்வையாளர் மற்றும் CSO இருவருக்கும் அனுப்பப்பட்டது.")}</p>
+      <Status tone="amber">{tr("CSO, MANAGER & SUPERVISOR NOTIFIED", "CSO, மேலாளர் & மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
+      <h1>{tr("Misbehaviour report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")}</h1>
+      <p>{tr("The misbehaviour report has been forwarded to the CSO, Manager, and Campus Supervisor.", "தவறான நடத்தை புகார் CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளர் ஆகியோருக்கு அனுப்பப்பட்டது.")}</p>
       <section className="success-receipt">
         <div><span>{tr("Report ID", "புகார் எண்")}</span><strong>{report.report_id}</strong></div>
         <div><span>{tr("Person", "நபர்")}</span><strong>{report.person_name}</strong></div>
@@ -1768,7 +1953,7 @@ function MisbehaveForwardedView({
         ) : report.mobile_number ? (
           <div><span>{tr("Mobile Number", "கைபேசி எண்")}</span><strong>{report.mobile_number}</strong></div>
         ) : null}
-        <div><span>{tr("Forwarded to", "அனுப்பப்பட்டவர்கள்")}</span><strong>{tr("Supervisor & CSO", "மேற்பார்வையாளர் & CSO")}</strong></div>
+        <div><span>{tr("Forwarded to", "அனுப்பப்பட்டவர்கள்")}</span><strong>{tr("CSO, Manager & Supervisor", "CSO, மேலாளர் & மேற்பார்வையாளர்")}</strong></div>
       </section>
       <Button onClick={() => go("scan")} icon={<ScanFace size={17} />}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button>
       <Button variant="secondary" onClick={() => go("home")}>{tr("Return to dashboard", "முகப்புக்குத் திரும்பு")}</Button>
@@ -1787,6 +1972,8 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const [restrictError, setRestrictError] = useState("");
   const [restrictSubmissionId] = useState(generateClientSubmissionId);
   const [confirmMisbehaveOpen, setConfirmMisbehaveOpen] = useState(false);
+  const [misbehaveComment, setMisbehaveComment] = useState("");
+  const [misbehaveProofPhoto, setMisbehaveProofPhoto] = useState<string | null>(null);
   const [actionReportOpen, setActionReportOpen] = useState(false);
   const [savedActionReport, setSavedActionReport] = useState<SecurityReport | null>(null);
 
@@ -1846,6 +2033,21 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const modeOfTransport = activeStudent.transportationType || activeStudent.transport;
   const isOwnVehicle = modeOfTransport === "Own Vehicle" || Boolean(activeStudent.vehicleNumber);
   const studentLocation = activeStudent.residentialLocation || activeStudent.location || activeStudent.areaOfResidence || (isTrichySRM ? "Thillai Nagar, Trichy" : "Ramapuram, Chennai");
+  const photoCategory = staff
+    ? "neutral"
+    : resolvePhotoDeviationCategory({
+        accommodationType: activeStudent.accommodationType,
+        transportationType: modeOfTransport,
+        routeNumber: activeStudent.routeNumber,
+      });
+  const photoRingClass = staff
+    ? "staff-photo"
+    : getPhotoDeviationClass({
+        accommodationType: activeStudent.accommodationType,
+        transportationType: modeOfTransport,
+        routeNumber: activeStudent.routeNumber,
+      });
+  const photoCategoryLabel = getPhotoDeviationLabel(photoCategory);
 
   if (restrictResult) {
     return <MisbehaveForwardedView report={restrictResult} go={go} />;
@@ -1856,7 +2058,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
     <div className="page-content">
       <div className="progress-line"><span className="done"><Check size={12} /></span><i className="done" /><span className="active">2</span><i /><span>3</span></div>
       <section className="identity-hero">
-        <div className={`captured-photo ${staff ? "staff-photo" : ""}`}>
+        <div className={`captured-photo ${photoRingClass}`}>
           {(capturedPhoto && (verificationMethod === "register" || role === "security" || role === "warden" || role === "supervisor" || role === "cso")) || activeStudent.photo ? (
             <img src={(capturedPhoto && (verificationMethod === "register" || role === "security" || role === "warden" || role === "supervisor" || role === "cso")) ? capturedPhoto : activeStudent.photo} alt={personName} className="captured-real-photo" />
           ) : (
@@ -1864,6 +2066,11 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
           )}
           <span>{tr("Captured at", "எடுக்கப்பட்ட நேரம்")} {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         </div>
+        {photoCategoryLabel && (
+          <div className={`photo-deviation-pill ${photoCategory}`}>
+            {tr(photoCategoryLabel, photoCategoryLabel)}
+          </div>
+        )}
         <div className="verified-badge">
           <ShieldCheck size={14} />
           {registerVerified ? tr("Register number verified", "பதிவு எண் சரிபார்க்கப்பட்டது") : `${activeStudent.similarity}% ${tr("face match", "முகப் பொருத்தம்")}`}
@@ -1979,13 +2186,19 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
             open={confirmMisbehaveOpen}
             title={tr("Confirm Misbehave Report", "தவறான நடத்தை புகாரை உறுதி செய்")}
             message={tr(
-              "Are you sure you want to report this person for Misbehave and forward to the Campus Supervisor and CSO?",
-              "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து வளாக மேற்பார்வையாளர் மற்றும் CSO-க்கு அனுப்ப விரும்புகிறீர்களா?",
+              "Report this authorised person for Misbehaviour and notify CSO, Manager, and Campus Supervisor.",
+              "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கவும்.",
             )}
             summaryTitle={personName}
             summaryDetail={`${staff ? staffMember.employeeId : activeStudent.registerNumber} · ${location}`}
             confirmLabel={tr("Confirm Misbehave", "தவறான நடத்தையை உறுதி செய்")}
             busy={isRestricting}
+            showVoiceComment
+            commentValue={misbehaveComment}
+            onChangeComment={setMisbehaveComment}
+            showProofPhoto
+            proofPhoto={misbehaveProofPhoto}
+            onChangeProofPhoto={setMisbehaveProofPhoto}
             onCancel={() => setConfirmMisbehaveOpen(false)}
             onConfirm={async () => {
               if (isRestricting || restrictResult) return;
@@ -1996,7 +2209,8 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
                   classification: "AUTHORISED",
                   register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
                   location_block: location,
-                  comments: "",
+                  comments: misbehaveComment.trim(),
+                  proof_photo: misbehaveProofPhoto || undefined,
                   notify_cso: true,
                   client_submission_id: restrictSubmissionId,
                 });
@@ -2092,13 +2306,10 @@ function UnrecognizedResult({
   const [isRecording, setIsRecording] = useState(false);
   const [restrictName, setRestrictName] = useState("");
   const [restrictMobile, setRestrictMobile] = useState("");
-  const [isRestricting, setIsRestricting] = useState(false);
-  const [restrictResult, setRestrictResult] = useState<SecurityReport | null>(null);
+  const [unauthComment, setUnauthComment] = useState("");
+  const [unauthProofPhoto, setUnauthProofPhoto] = useState<string | null>(null);
   const [restrictError, setRestrictError] = useState("");
-  const [restrictSubmissionId] = useState(generateClientSubmissionId);
-  const [pendingConfirmAction, setPendingConfirmAction] = useState<"unauthorized" | "misbehave" | null>(null);
-  const [actionReportOpen, setActionReportOpen] = useState(false);
-  const [savedActionReport, setSavedActionReport] = useState<SecurityReport | null>(null);
+  const [pendingConfirmUnauthorized, setPendingConfirmUnauthorized] = useState(false);
 
   // Filter: ONLY show candidates with genuine similarity >= 60%
   const candidateList = studentMatches
@@ -2134,11 +2345,11 @@ function UnrecognizedResult({
       setIsRecording(true);
       const loc = role === "warden" ? "Bharathi Hostel" : "Main Gate";
       const user = role === "warden" ? "Warden" : "Security Officer";
-      const defaultNotes = `Face unrecognized. Identity could not be verified by ${user} at ${loc}.`;
+      const defaultNotes = unauthComment.trim() || `Face unrecognized. Identity could not be verified by ${user} at ${loc}.`;
 
       if (onRecordEvent) {
         onRecordEvent(
-          capturedPhoto,
+          unauthProofPhoto || capturedPhoto,
           defaultNotes,
           restrictMobile.trim() || undefined,
           restrictName.trim() || "Unrecognized person",
@@ -2151,19 +2362,15 @@ function UnrecognizedResult({
     }
   };
 
-  if (restrictResult) {
-    return <MisbehaveForwardedView report={restrictResult} go={go} />;
-  }
-
   if (recordedSuccess) {
     return (
       <div className="success-page">
         <div className="success-symbol warning-symbol">
           <ShieldAlert size={38} />
         </div>
-        <Status tone="amber">{tr("CAMPUS SUPERVISOR NOTIFIED", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
+        <Status tone="amber">{tr("CSO NOTIFIED", "CSO-க்குத் தெரிவிக்கப்பட்டது")}</Status>
         <h1>{tr("Unauthorized Event Recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1>
-        <p>{tr("Campus Supervisor has been notified.", "வளாக மேற்பார்வையாளருக்குத் தகவல் அனுப்பப்பட்டது.")}</p>
+        <p>{tr("Chief Security Officer (CSO) has been notified.", "தலைமைப் பாதுகாப்பு அதிகாரிக்கு (CSO) தகவல் அனுப்பப்பட்டது.")}</p>
         <Button onClick={() => { setRecordedSuccess(false); go("scan"); }}>
           {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
         </Button>
@@ -2182,7 +2389,7 @@ function UnrecognizedResult({
     />
     <div className="page-content">
       <div className="unrecognized-hero">
-        <div className="captured-photo unknown-capture">
+        <div className="captured-photo unknown-capture photo-ring-unauthorised">
           {capturedPhoto ? (
             <img src={capturedPhoto} alt="Captured Person" className="captured-real-photo" />
           ) : (
@@ -2273,7 +2480,6 @@ function UnrecognizedResult({
                     if (restrictError) setRestrictError("");
                   }}
                   placeholder={tr("Enter person name", "நபரின் பெயரை உள்ளிடவும்")}
-                  disabled={Boolean(restrictResult) || isRestricting}
                 />
               </label>
               <label className="field">
@@ -2288,9 +2494,19 @@ function UnrecognizedResult({
                     if (restrictError) setRestrictError("");
                   }}
                   placeholder={tr("e.g. +91 98765 43210", "எ.கா. +91 98765 43210")}
-                  disabled={Boolean(restrictResult) || isRestricting}
                 />
               </label>
+              <label className="field">
+                <span>{tr("Voice / Text Comment", "குரல் / உரை கருத்து")}</span>
+                <VoiceCommentField
+                  fieldId="unrecognized-voice-comment"
+                  value={unauthComment}
+                  onChangeValue={setUnauthComment}
+                  rows={2}
+                  placeholder={tr("Speak or type security observation (English or தமிழ்)...", "பாதுகாப்புக் கருத்தைப் பேசவும் அல்லது தட்டச்சு செய்யவும்...")}
+                />
+              </label>
+              <ProofPhotoPicker photo={unauthProofPhoto} onChangePhoto={setUnauthProofPhoto} />
             </div>
             {restrictError && (
               <div className="report-error-banner" style={{ textAlign: "left" }}>
@@ -2301,138 +2517,46 @@ function UnrecognizedResult({
             <div className="security-decision-actions">
               <Button
                 variant="danger"
-                onClick={() => setPendingConfirmAction("unauthorized")}
+                onClick={() => setPendingConfirmUnauthorized(true)}
                 disabled={isRecording}
                 icon={<ShieldAlert size={17} />}
               >
                 {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
               </Button>
-              <button
-                type="button"
-                className="btn btn-report-red"
-                disabled={isRestricting || Boolean(restrictResult)}
-                onClick={() => {
-                  if (isRestricting || restrictResult) return;
-                  setPendingConfirmAction("misbehave");
-                }}
-              >
-                <ShieldAlert size={17} />
-                {isRestricting
-                  ? tr("Submitting...", "பதியப்படுகிறது...")
-                  : restrictResult
-                  ? tr("Reported", "பதியப்பட்டது")
-                  : tr("Misbehave", "தவறான நடத்தை")}
-              </button>
             </div>
             <SecurityActionConfirmDialog
-              open={pendingConfirmAction !== null}
-              title={
-                pendingConfirmAction === "unauthorized"
-                  ? tr("Confirm Unauthorized", "அனுமதியற்றவர் என்பதை உறுதி செய்")
-                  : tr("Confirm Misbehave Report", "தவறான நடத்தை புகாரை உறுதி செய்")
-              }
-              message={
-                pendingConfirmAction === "unauthorized"
-                  ? tr(
-                      "Are you sure you want to mark this person as Unauthorized and notify the Campus Supervisor?",
-                      "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து வளாக மேற்பார்வையாளருக்குத் தெரிவிக்க விரும்புகிறீர்களா?",
-                    )
-                  : tr(
-                      "Are you sure you want to report this person for Misbehave and forward to the Campus Supervisor and CSO?",
-                      "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து வளாக மேற்பார்வையாளர் மற்றும் CSO-க்கு அனுப்ப விரும்புகிறீர்களா?",
-                    )
-              }
+              open={pendingConfirmUnauthorized}
+              title={tr("Confirm Unauthorized", "அனுமதியற்றவர் என்பதை உறுதி செய்")}
+              message={tr(
+                "Are you sure you want to mark this person as Unauthorized and notify the CSO?",
+                "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து CSO-க்குத் தெரிவிக்க விரும்புகிறீர்களா?",
+              )}
               summaryTitle={restrictName.trim() || tr("Unrecognized person", "அடையாளம் தெரியாத நபர்")}
               summaryDetail={`${restrictMobile.trim() || tr("No phone provided", "கைபேசி எண் இல்லை")} · Main Gate`}
-              confirmLabel={
-                pendingConfirmAction === "unauthorized"
-                  ? tr("Confirm Unauthorized", "அனுமதியற்றவர் உறுதி செய்")
-                  : tr("Confirm Misbehave", "தவறான நடத்தை உறுதி செய்")
-              }
-              busy={pendingConfirmAction === "misbehave" ? isRestricting : isRecording}
-              onCancel={() => setPendingConfirmAction(null)}
-              onConfirm={async () => {
-                if (pendingConfirmAction === "unauthorized") {
-                  setPendingConfirmAction(null);
-                  handleMarkUnauthorized();
-                  return;
-                }
-                if (isRestricting || restrictResult) return;
-                const cleanName = restrictName.trim() || "Unrecognized person";
-                const cleanMobile = restrictMobile.trim() || "Not provided";
-                setIsRestricting(true);
-                setRestrictError("");
-                try {
-                  const created = await submitSecurityReport({
-                    classification: "UNAUTHORISED",
-                    person_name: cleanName,
-                    mobile_number: cleanMobile,
-                    location_block: "Main Gate",
-                    comments: "",
-                    notify_cso: true,
-                    client_submission_id: restrictSubmissionId,
-                  });
-                  setPendingConfirmAction(null);
-                  setRestrictResult(created);
-                } catch (err: any) {
-                  setRestrictError(err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."));
-                  setPendingConfirmAction(null);
-                } finally {
-                  setIsRestricting(false);
-                }
+              confirmLabel={tr("Confirm Unauthorized", "அனுமதியற்றவர் உறுதி செய்")}
+              busy={isRecording}
+              onCancel={() => setPendingConfirmUnauthorized(false)}
+              onConfirm={() => {
+                setPendingConfirmUnauthorized(false);
+                handleMarkUnauthorized();
               }}
             />
           </>
         ) : (role === "cso" || role === "supervisor") ? (
-          <>
-            <div className="security-decision-actions">
-              <Button
-                variant="danger"
-                onClick={handleMarkUnauthorized}
-                disabled={isRecording}
-                icon={<ShieldAlert size={17} />}
-              >
-                {isRecording
-                  ? tr("Recording...", "பதிவு செய்யப்படுகிறது...")
-                  : role === "supervisor"
-                  ? tr("Unauthorized", "அனுமதியற்றவர்")
-                  : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
-              </Button>
-              <button
-                type="button"
-                className="btn btn-report-red"
-                onClick={() => setActionReportOpen(true)}
-              >
-                <FileText size={17} />
-                {tr("Misbehave", "தவறான நடத்தை")}
-              </button>
-            </div>
-            {savedActionReport && (
-              <div className="report-success-banner" style={{ textAlign: "left", marginTop: 10 }}>
-                <Check size={18} />
-                <div>
-                  <strong>
-                    {tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")}
-                  </strong>
-                  <p>
-                    {savedActionReport.report_id} · {savedActionReport.cso_comments || savedActionReport.supervisor_comments}
-                  </p>
-                </div>
-              </div>
-            )}
-            <ActionReportModal
-              isOpen={actionReportOpen}
-              onClose={() => setActionReportOpen(false)}
-              role={role}
-              initialClassification="UNAUTHORISED"
-              defaultLocation={role === "cso" ? "All Institutions" : role === "supervisor" ? "Institution B Campus" : "Main Gate"}
-              capturedPhoto={capturedPhoto}
-              onSubmitted={(created) => {
-                setSavedActionReport(created);
-                onAddAuditLog?.(buildActionReportAuditLog(created, role));
-              }}
-            />
-          </>
+          <div className="security-decision-actions">
+            <Button
+              variant="danger"
+              onClick={handleMarkUnauthorized}
+              disabled={isRecording}
+              icon={<ShieldAlert size={17} />}
+            >
+              {isRecording
+                ? tr("Recording...", "பதிவு செய்யப்படுகிறது...")
+                : role === "supervisor"
+                ? tr("Unauthorized", "அனுமதியற்றவர்")
+                : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
+            </Button>
+          </div>
         ) : (
           <Button
             variant="danger"
@@ -2501,21 +2625,21 @@ function UnauthorizedForm({
     setSubmitted(true);
   };
 
-  if (submitted) return <div className="success-page"><div className="success-symbol warning-symbol"><ShieldAlert size={38} /></div><Status tone="amber">{(role === "supervisor" || role === "cso") ? tr("UNAUTHORIZED EVENT LOGGED", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது") : tr("CAMPUS SUPERVISOR NOTIFIED", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status><h1>{tr("Unauthorized event recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1><p>{(role === "supervisor" || role === "cso") ? tr("The captured image, location, time, contact number, and officer notes were saved directly to the campus audit log.", "பதிவு செய்யப்பட்ட படம், இடம், நேரம், தொடர்பு எண் மற்றும் அதிகாரி குறிப்புகள் வளாக தணிக்கைப் பதிவில் நேரடியாகச் சேமிக்கப்பட்டன.") : tr("The captured image, location, time, attempted register number, contact number, and officer notes were sent to the Campus Supervisor.", "பதிவு செய்யப்பட்ட படம், இடம், நேரம், தொடர்பு எண் மற்றும் குறிப்புகள் வளாக மேற்பார்வையாளருக்கு அனுப்பப்பட்டன.")}</p><Button onClick={() => go("scan")}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button><Button variant="secondary" onClick={() => go("home")}>{tr("Return home", "முகப்புக்குத் திரும்பு")}</Button></div>;
+  if (submitted) return <div className="success-page"><div className="success-symbol warning-symbol"><ShieldAlert size={38} /></div><Status tone="amber">{(role === "supervisor" || role === "cso") ? tr("UNAUTHORIZED EVENT LOGGED", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது") : tr("CSO NOTIFIED", "CSO-க்குத் தெரிவிக்கப்பட்டது")}</Status><h1>{tr("Unauthorized event recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1><p>{(role === "supervisor" || role === "cso") ? tr("The captured image, location, time, contact number, and officer notes were saved directly to the campus audit log.", "பதிவு செய்யப்பட்ட படம், இடம், நேரம், தொடர்பு எண் மற்றும் அதிகாரி குறிப்புகள் வளாக தணிக்கைப் பதிவில் நேரடியாகச் சேமிக்கப்பட்டன.") : tr("The captured image, location, time, contact number, and officer notes were sent to the CSO.", "பதிவு செய்யப்பட்ட படம், இடம், நேரம், தொடர்பு எண் மற்றும் குறிப்புகள் CSO-க்கு அனுப்பப்பட்டன.")}</p><Button onClick={() => go("scan")}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button><Button variant="secondary" onClick={() => go("home")}>{tr("Return home", "முகப்புக்குத் திரும்பு")}</Button></div>;
   return <>
     <TopBar title={tr("Unauthorized person", "அனுமதியற்ற நபர்")} subtitle={tr("Record security event", "பாதுகாப்பு நிகழ்வைப் பதிவு செய்க")} back={() => go("unrecognized")} />
     <div className="page-content form-page">
       {capturedPhoto && (
         <div className="unauthorized-capture-preview">
-          <img src={capturedPhoto} alt="Captured Unauthorized Person" className="unauthorized-captured-img" />
+          <img src={capturedPhoto} alt="Captured Unauthorized Person" className="unauthorized-captured-img photo-ring-unauthorised" />
           <div className="unauthorized-meta">
             <Status tone="red">{tr("Unauthorised Attempt", "அனுமதியற்ற முயற்சி")}</Status>
             <span>{tr("Live Camera Snapshot", "நேரலை கேமரா படம்")}</span>
           </div>
         </div>
       )}
-      <Status tone="amber">{(role === "supervisor" || role === "cso") ? tr("RECORDING IN AUDIT LOG", "தணிக்கைப் பதிவில் சேமிக்கப்படுகிறது") : tr("SUPERVISOR WILL BE NOTIFIED", "மேற்பார்வையாளருக்குத் தெரிவிக்கப்படும்")}</Status>
-      <div className="form-intro"><h1>{tr("Record event details", "நிகழ்வு விவரங்களைப் பதிவு செய்க")}</h1><p>{(role === "supervisor" || role === "cso") ? tr("Review the captured event before recording in the campus audit log.", "வளாக தணிக்கைப் பதிவில் சேமிக்கும் முன் நிகழ்வைச் சரிபார்க்கவும்.") : tr("Review the captured event before notifying the Campus Supervisor.", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கும் முன் நிகழ்வைச் சரிபார்க்கவும்.")}</p></div>
+      <Status tone="amber">{(role === "supervisor" || role === "cso") ? tr("RECORDING IN AUDIT LOG", "தணிக்கைப் பதிவில் சேமிக்கப்படுகிறது") : tr("CSO WILL BE NOTIFIED", "CSO-க்குத் தெரிவிக்கப்படும்")}</Status>
+      <div className="form-intro"><h1>{tr("Record event details", "நிகழ்வு விவரங்களைப் பதிவு செய்க")}</h1><p>{(role === "supervisor" || role === "cso") ? tr("Review the captured event before recording in the campus audit log.", "வளாக தணிக்கைப் பதிவில் சேமிக்கும் முன் நிகழ்வைச் சரிபார்க்கவும்.") : tr("Review the captured event before notifying the CSO.", "CSO-க்குத் தெரிவிக்கும் முன் நிகழ்வைச் சரிபார்க்கவும்.")}</p></div>
       <div className="form-stack">
         <label className="field">
           <span>{tr("Full Name", "முழுப் பெயர்")}</span>
@@ -2563,7 +2687,7 @@ function UnauthorizedForm({
           />
         </label>
       </div>
-      <Button onClick={handleSubmit} icon={<ShieldAlert size={17} />}>{(role === "supervisor" || role === "cso") ? tr("Unauthorized", "அனுமதியற்றது") : tr("Record & notify Campus Supervisor", "பதிவு செய்து மேற்பார்வையாளருக்கு அனுப்பு")}</Button>
+      <Button onClick={handleSubmit} icon={<ShieldAlert size={17} />}>{(role === "supervisor" || role === "cso") ? tr("Unauthorized", "அனுமதியற்றது") : tr("Record & notify CSO", "பதிவு செய்து CSO-க்கு அனுப்பு")}</Button>
     </div>
   </>;
 }
@@ -3323,7 +3447,7 @@ type LogRecord = {
   id: string;
   rollNumber?: string;
   category: string;
-  accessCategory: "Authorized" | "Unauthorized" | "Visitors";
+  accessCategory: "Authorized" | "Unauthorized" | "Visitors" | "Misbehaviour";
   year?: string;
   batch?: string;
   designation?: string;
@@ -3777,14 +3901,13 @@ export const isRowUnauthorized = (row: LogRecord, rev: ReviewRecord): boolean =>
 export function exportRecordsToCsv(rows: LogRecord[], reviews: Record<string, ReviewRecord>, isUnauthorized = false) {
   const isUnauth = isUnauthorized;
   if (isUnauth) {
-    const headers = ["S.No", "Name", "Address", "Contact Number", "Location", "Vehicle Number", "Action Taken", "Date & Time"];
+    const headers = ["S.No", "Name", "Address", "Contact Number", "Location", "Report", "Date & Time"];
     const csvRows = [headers.join(",")];
     rows.forEach((row, index) => {
       const name = getUnauthorizedName(row, reviews);
       const address = getUnauthorizedAddress(row, reviews);
       const contact = getUnauthorizedContact(row, reviews);
       const location = getUnauthorizedLocation(row, reviews);
-      const vehicle = getUnauthorizedVehicle(row, reviews);
       const actionTaken = getUnauthorizedAction(reviews, row);
       const dateTime = getUnauthorizedDateTime(row, reviews);
       const line = [
@@ -3793,7 +3916,6 @@ export function exportRecordsToCsv(rows: LogRecord[], reviews: Record<string, Re
         `"${address.replace(/"/g, '""')}"`,
         `"${contact.replace(/"/g, '""')}"`,
         `"${location.replace(/"/g, '""')}"`,
-        `"${vehicle.replace(/"/g, '""')}"`,
         `"${actionTaken.replace(/"/g, '""')}"`,
         `"${dateTime.replace(/"/g, '""')}"`,
       ];
@@ -3808,7 +3930,7 @@ export function exportRecordsToCsv(rows: LogRecord[], reviews: Record<string, Re
     return;
   }
 
-  const headers = ["S.No", "Name", "Reg No", "Department", "Institution", "Year", "Category", "Accommodation", "Status", "Date & Time", "Location", "Security Officer", "Action Taken", "Decision Made By", "Decision Date & Time"];
+  const headers = ["S.No", "Name", "Reg No", "Department", "Institution", "Year", "Category", "Accommodation", "Status", "Date & Time", "Location", "Security Officer", "Report", "Decision Made By", "Decision Date & Time"];
   const csvRows = [headers.join(",")];
   rows.forEach((row, index) => {
     const rev = reviewFor(reviews, row);
@@ -3893,8 +4015,7 @@ function AuditTable({
               <th>{tr("Address", "முகவரி")}</th>
               <th>{tr("Contact Number", "தொலைபேசி எண்")}</th>
               <th>{tr("Location", "இடம்")}</th>
-              <th>{tr("Vehicle Number", "வாகன எண்")}</th>
-              <th>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</th>
+              <th>{tr("Report", "அறிக்கை")}</th>
               <th>{tr("Date & Time", "தேதி & நேரம்")}</th>
             </tr>
           </thead>
@@ -3904,7 +4025,6 @@ function AuditTable({
               const address = getUnauthorizedAddress(row, reviews);
               const contact = getUnauthorizedContact(row, reviews);
               const location = getUnauthorizedLocation(row, reviews);
-              const vehicle = getUnauthorizedVehicle(row, reviews);
               const actionTaken = getUnauthorizedAction(reviews, row);
               const dateTime = getUnauthorizedDateTime(row, reviews);
 
@@ -3926,7 +4046,6 @@ function AuditTable({
                   <td title={address}>{address}</td>
                   <td>{contact}</td>
                   <td title={location}>{location}</td>
-                  <td>{vehicle}</td>
                   <td title={actionTaken} className="action-taken-cell"><strong>{actionTaken}</strong></td>
                   <td>{dateTime}</td>
                 </tr>
@@ -3946,7 +4065,7 @@ function AuditTable({
               <th>{tr("Year", "ஆண்டு")}</th>
               <th>{tr("Category", "வகை")}</th>
               <th>{tr("Accommodation", "தங்குமிடம்")}</th>
-              <th>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</th>
+              <th>{tr("Report", "அறிக்கை")}</th>
             </tr>
           </thead>
           <tbody>
@@ -3999,8 +4118,17 @@ function AuditTable({
     {selected && (
       <section className="audit-profile log-details-panel">
         <div className="audit-profile-head">
-          <div className="captured-photo small-capture">
-            <CircleUserRound size={38} />
+          <div className={`captured-photo small-capture ${getPhotoDeviationClass({
+            isUnauthorized: Boolean(isSelectedUnauthorized),
+            residence: selected.residence,
+            transport: selected.transport,
+            routeNumber: selected.routeNumber,
+          })}`}>
+            {selected.photo ? (
+              <img src={selected.photo} alt={selected.name} className="captured-real-photo" />
+            ) : (
+              <CircleUserRound size={38} />
+            )}
             <span>{isRevoked ? tr("Entry capture", "நுழைவுப் பதிவு") : `${tr("Entry capture", "நுழைவுப் பதிவு")} · ${selected.time}`}</span>
           </div>
           <div>
@@ -4016,10 +4144,10 @@ function AuditTable({
 
         {!isRevoked && (
           <div className="audit-detail-section supervisor-review-highlight">
-            <div className="audit-detail-title">{tr("SUPERVISOR / CSO DECISION & ACTION TAKEN", "மேற்பார்வையாளர் / CSO முடிவு & நடவடிக்கை")}</div>
+            <div className="audit-detail-title">{tr("SUPERVISOR / CSO DECISION & REPORT", "மேற்பார்வையாளர் / CSO முடிவு & அறிக்கை")}</div>
             <dl>
               <div><dt>{tr("Current Verification Status", "தற்போதைய சரிபார்ப்பு நிலை")}</dt><dd><Status tone={reviewTone(review?.status || (isSelectedUnauthorized ? "Unauthorised" : "Pending Verification"))}>{translateStatusText(isTamil, review?.status || (isSelectedUnauthorized ? "Denied" : "Pending Verification"))}</Status></dd></div>
-              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{isSelectedUnauthorized ? getUnauthorizedAction(reviews, selected) : getActionTaken(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Report", "அறிக்கை")}</dt><dd className="action-taken-detail"><strong>{isSelectedUnauthorized ? getUnauthorizedAction(reviews, selected) : getActionTaken(reviews, selected)}</strong></dd></div>
               {(() => {
                 const dec = getDecisionDetails(reviews, selected);
                 if (dec) {
@@ -4063,10 +4191,9 @@ function AuditTable({
               <div><dt>{tr("Address", "முகவரி")}</dt><dd>{getUnauthorizedAddress(selected, reviews)}</dd></div>
               <div><dt>{tr("Contact Number", "தொலைபேசி எண்")}</dt><dd>{getUnauthorizedContact(selected, reviews)}</dd></div>
               <div><dt>{tr("Location", "இடம்")}</dt><dd>{getUnauthorizedLocation(selected, reviews)}</dd></div>
-              <div><dt>{tr("Vehicle Number", "வாகன எண்")}</dt><dd>{getUnauthorizedVehicle(selected, reviews)}</dd></div>
               {getUnauthorizedPurpose(selected, reviews) !== "Not Available" && <div><dt>{tr("Purpose", "நோக்கம்")}</dt><dd>{getUnauthorizedPurpose(selected, reviews)}</dd></div>}
               <div><dt>{tr("Date & Time", "தேதி & நேரம்")}</dt><dd>{getUnauthorizedDateTime(selected, reviews)}</dd></div>
-              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Report", "அறிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
               <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block}</dd></div>
               <div><dt>{tr("Security Guard / Officer", "பாதுகாப்பு காவலர் / அதிகாரி")}</dt><dd>{selected.guard ? `${selected.guard} (${selected.guardNumber || "SG"})` : "Security Officer"}</dd></div>
               {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
@@ -4095,7 +4222,6 @@ function AuditTable({
               {selected.transport && (fieldVisibility.transportationType !== false) && <div><dt>{tr("Transport", "போக்குவரத்து")}</dt><dd>{selected.transport}</dd></div>}
               {selected.pickup && (fieldVisibility.boardingPoint !== false) && <div><dt>{tr("Pickup point", "ஏறும் இடம்")}</dt><dd>{selected.pickup}</dd></div>}
               {selected.routeNumber && (fieldVisibility.routeNumber !== false) && <div><dt>{tr("Route number", "வழி எண்")}</dt><dd>{selected.routeNumber}</dd></div>}
-              {selected.vehicleNumber && (fieldVisibility.vehicleNumber !== false) && <div><dt>{tr("Vehicle number", "வாகன எண்")}</dt><dd>{selected.vehicleNumber}</dd></div>}
               {!isRevoked && selected.guardNotes && <div><dt>{tr("Reason", "காரணம்")}</dt><dd>{selected.guardNotes}</dd></div>}
               {isRevoked && revocation && <><div><dt>{tr("Revoked by", "ரத்து செய்தவர்")}</dt><dd>{revocation.actor} · {revocation.actorNumber}</dd></div><div><dt>{tr("Revoked at", "ரத்து செய்யப்பட்ட நேரம்")}</dt><dd>{revocation.timestamp}</dd></div></>}
             </dl>
@@ -4159,7 +4285,7 @@ function AuditTable({
                     <span>{action.actor} · {action.actorNumber}</span>
                     <small>
                       {action.timestamp}
-                      {action.action_taken ? ` · ${tr("Action Taken", "நடவடிக்கை")}: ${action.action_taken}` : action.reason ? ` · ${tr("Reason", "காரணம்")}: ${action.reason}` : ""}
+                      {action.action_taken ? ` · ${tr("Report", "அறிக்கை")}: ${action.action_taken}` : action.reason ? ` · ${tr("Reason", "காரணம்")}: ${action.reason}` : ""}
                     </small>
                   </p>
                 </div>
@@ -4408,7 +4534,6 @@ function OfficerDetailView({
           <div><dt>{tr("Officer ID", "அதிகாரி எண்")}</dt><dd>{officer.officerId}</dd></div>
           <div><dt>{tr("Designation", "பதவி")}</dt><dd>{translateDesignation(isTamil, officer.designation)}</dd></div>
           <div><dt>{tr("Institution", "நிறுவனம்")}</dt><dd>{officer.institution}</dd></div>
-          <div><dt>{tr("No. of Devices", "உள்நுழைந்த சாதனங்கள்")}</dt><dd>{officerDeviceCount}</dd></div>
           {usesMailIdForDesignation(officer.designation) && <div><dt>{tr("Email", "மின்னஞ்சல்")}</dt><dd>{officer.email}</dd></div>}
         </dl>
       </section>
@@ -4478,7 +4603,6 @@ function SecurityWorklogTable({
             <th>{tr("Name", "பெயர்")}</th>
             <th>{tr("Designation", "பதவி")}</th>
             <th>{tr("Time used since login", "உள்நுழைந்ததிலிருந்து நேரம்")}</th>
-            <th>{tr("No. of Devices", "சாதனங்கள்")}</th>
             <th>{tr("Scans", "ஸ்கேன்கள்")}</th>
             <th>{tr("Authorized", "அங்கீகரிக்கப்பட்டவை")}</th>
             <th>{tr("Unauthorized", "அனுமதியற்றவை")}</th>
@@ -4487,8 +4611,6 @@ function SecurityWorklogTable({
         <tbody>
           {rows.map((item, index) => {
             const officerScans = scans.filter(row => row.guard === item.name);
-            const deviceCount = item.devices ?? (item.exit === "—" ? 1 : 0);
-            const deviceTone = deviceCount > 1 ? "devices-multi" : deviceCount === 1 ? "devices-single" : "devices-zero";
             return (
               <tr key={`${item.name}${item.day}${index}`}>
                 <td>{index + 1}</td>
@@ -4510,11 +4632,6 @@ function SecurityWorklogTable({
                       {item.exit === "—" ? ` · ${tr("Active", "செயலில்")}` : `–${item.exit}`}
                     </small>
                   </div>
-                </td>
-                <td>
-                  <span className={`worklog-count ${deviceTone}`}>
-                    {deviceCount}
-                  </span>
                 </td>
                 <td><strong>{officerScans.length}</strong></td>
                 <td>
@@ -4575,8 +4692,7 @@ function UnauthorisedEntriesTable({
               <th>{tr("S.No", "வ.எண்")}</th>
               <th>{tr("Name", "பெயர்")}</th>
               <th>{tr("Contact Number", "தொலைபேசி எண்")}</th>
-              <th>{tr("Vehicle Number", "வாகன எண்")}</th>
-              <th>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</th>
+              <th>{tr("Report", "அறிக்கை")}</th>
               <th>{tr("Date & Time", "தேதி & நேரம்")}</th>
             </tr>
           </thead>
@@ -4584,7 +4700,6 @@ function UnauthorisedEntriesTable({
             {rows.map((row, index) => {
               const name = getUnauthorizedName(row, reviews);
               const contact = getUnauthorizedContact(row, reviews);
-              const vehicle = getUnauthorizedVehicle(row, reviews);
               const actionTaken = getUnauthorizedAction(reviews, row);
               const dateTime = getUnauthorizedDateTime(row, reviews);
 
@@ -4602,7 +4717,6 @@ function UnauthorisedEntriesTable({
                     </div>
                   </td>
                   <td>{contact}</td>
-                  <td>{vehicle}</td>
                   <td title={actionTaken} className="action-taken-cell"><strong>{actionTaken}</strong></td>
                   <td>{dateTime}</td>
                 </tr>
@@ -4625,10 +4739,10 @@ function UnauthorisedEntriesTable({
           </div>
 
           <div className="audit-detail-section supervisor-review-highlight">
-            <div className="audit-detail-title">{tr("SUPERVISOR / CSO DECISION & ACTION TAKEN", "மேற்பார்வையாளர் / CSO முடிவு & நடவடிக்கை")}</div>
+            <div className="audit-detail-title">{tr("SUPERVISOR / CSO DECISION & REPORT", "மேற்பார்வையாளர் / CSO முடிவு & அறிக்கை")}</div>
             <dl>
               <div><dt>{tr("Verification Decision", "சரிபார்ப்பு முடிவு")}</dt><dd><Status tone={getStatus(selected).tone}>{translateStatusText(isTamil, getStatus(selected).label)}</Status></dd></div>
-              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Report", "அறிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
               {(() => {
                 const dec = getDecisionDetails(reviews, selected);
                 if (dec) {
@@ -4652,10 +4766,9 @@ function UnauthorisedEntriesTable({
               <div><dt>{tr("Address", "முகவரி")}</dt><dd>{getUnauthorizedAddress(selected, reviews)}</dd></div>
               <div><dt>{tr("Contact Number", "தொலைபேசி எண்")}</dt><dd>{getUnauthorizedContact(selected, reviews)}</dd></div>
               <div><dt>{tr("Location", "இடம்")}</dt><dd>{getUnauthorizedLocation(selected, reviews)}</dd></div>
-              <div><dt>{tr("Vehicle Number", "வாகன எண்")}</dt><dd>{getUnauthorizedVehicle(selected, reviews)}</dd></div>
               {getUnauthorizedPurpose(selected, reviews) !== "Not Available" && <div><dt>{tr("Purpose", "நோக்கம்")}</dt><dd>{getUnauthorizedPurpose(selected, reviews)}</dd></div>}
               <div><dt>{tr("Date & Time", "தேதி & நேரம்")}</dt><dd>{getUnauthorizedDateTime(selected, reviews)}</dd></div>
-              <div><dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
+              <div><dt>{tr("Report", "அறிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
               <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block}</dd></div>
               <div><dt>{tr("Security Guard / Officer", "பாதுகாப்பு காவலர் / அதிகாரி")}</dt><dd>{selected.guard ? `${selected.guard} (${selected.guardNumber || "SG"})` : "Security Officer"}</dd></div>
               {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
@@ -4670,39 +4783,28 @@ function UnauthorisedEntriesTable({
 
 function SupervisorHome({
   go,
-  reviews,
-  logs,
 }: {
   go: (screen: Screen) => void;
   reviews?: Record<string, ReviewRecord>;
   logs?: LogRecord[];
 }) {
   const { tr } = useLanguage();
-  const currentLogs = logs ?? logRows;
-  const localCount = currentLogs.filter(row => {
-    if (row.accessCategory !== "Unauthorized") return false;
-    const rev = reviewFor(reviews ?? {}, row);
-    return rev.status === "Pending Verification";
-  }).length;
-
-  const [unauthorizedCount, setUnauthorizedCount] = useState<number>(localCount);
+  const [misbehaviourCount, setMisbehaviourCount] = useState<number>(0);
 
   useEffect(() => {
     let isMounted = true;
-    fetch(`${API_BASE_URL}/api/v1/access-logs/unauthorized-count`)
-      .then(res => res.ok ? res.json() : null)
+    fetchReports()
       .then(data => {
-        if (data && typeof data.count === "number" && isMounted) {
-          setUnauthorizedCount(data.count);
+        if (Array.isArray(data) && isMounted) {
+          const pending = data.filter(
+            r => r.classification === "AUTHORISED" && r.status !== "ACTION TAKEN" && r.status !== "REVOKED"
+          ).length;
+          setMisbehaviourCount(pending);
         }
       })
-      .catch(() => {
-        if (isMounted) {
-          setUnauthorizedCount(localCount);
-        }
-      });
+      .catch(() => {});
     return () => { isMounted = false; };
-  }, [localCount]);
+  }, []);
 
   return <>
     <TopBar title="Campus Secure" subtitle={tr("Campus Supervisor Portal", "வளாக மேற்பார்வையாளர் தளம்")} action={<Status tone="green">{tr("Live", "நேரலை")}</Status>} />
@@ -4710,7 +4812,7 @@ function SupervisorHome({
       <section className="supervisor-hero"><div><span>{tr("CAMPUS STATUS", "வளாக நிலை")}</span><strong>5 / 5</strong><p>{tr("Assigned Security", "ஒதுக்கப்பட்ட பாதுகாப்பு")}</p></div><ShieldCheck size={55} /></section>
       <div className="dashboard-stats">
         <div><span className="stat-icon blue-bg"><UserCog size={18} /></span><strong>8</strong><small>{tr("Security on duty", "பணியில் உள்ள காவலர்கள்")}</small></div>
-        <div onClick={() => go("alerts")} style={{ cursor: "pointer" }}><span className="stat-icon amber-bg"><ShieldAlert size={18} /></span><strong>{unauthorizedCount}</strong><small>{tr("Unauthorised", "அனுமதியற்றவை")}</small></div>
+        <div onClick={() => go("alerts")} style={{ cursor: "pointer" }}><span className="stat-icon amber-bg"><ShieldAlert size={18} /></span><strong>{misbehaviourCount}</strong><small>{tr("Misbehaviour", "தவறான நடத்தை")}</small></div>
       </div>
       <div className="section-heading compact"><div><h2>{tr("Block coverage", "தொகுதி பாதுகாப்பு")}</h2></div><button onClick={() => go("assignments")}>{tr("View", "பார்வை")}</button></div>
       <div className="coverage-list">{["Main Gate · Arun Kumar", "Block A · Kavya Rao", "Library · Imran Ali"].map((item, i) => <div key={item}><span><MapPin size={16} /></span><div><strong>{item.split(" · ")[0]}</strong><small>{item.split(" · ")[1]}</small></div><Status tone={i === 2 ? "amber" : "green"}>{i === 2 ? tr("Break", "இடைவேளை") : tr("Active", "செயலில்")}</Status></div>)}</div>
@@ -6303,7 +6405,6 @@ function CreateGuard({
 
 function Audit({
   go,
-  reviews,
   scope = "supervisor",
   logs,
 }: {
@@ -6313,91 +6414,35 @@ function Audit({
   logs?: LogRecord[];
 }) {
   const { tr } = useLanguage();
-  const [activeTab, setActiveTab] = useState<"unauthorised" | "worklog">("unauthorised");
+  const [activeTab, setActiveTab] = useState<"misbehaviour" | "worklog">("misbehaviour");
   const [auditFrom, setAuditFrom] = useState("2025-06-16");
   const [auditTo, setAuditTo] = useState(() => getLocalIsoDate());
   const [selectedOfficerName, setSelectedOfficerName] = useState<string | null>(null);
-  const [apiRecords, setApiRecords] = useState<LogRecord[] | null>(null);
+  const [misbehaviourReports, setMisbehaviourReports] = useState<SecurityReport[]>([]);
+  const [selectedReport, setSelectedReport] = useState<SecurityReport | null>(null);
 
   const currentLogs = logs ?? logRows;
 
   useEffect(() => {
     let active = true;
-    let url = `${API_BASE_URL}/api/v1/access-logs/supervisor-unauthorized?from_date=${auditFrom}&to_date=${auditTo}`;
-
-    fetch(url)
-      .then(res => (res.ok ? res.json() : Promise.reject(res)))
+    fetchReports()
       .then(data => {
-        if (!active) return;
-        if (data && Array.isArray(data.records)) {
-          const mapped: LogRecord[] = data.records.map((r: any) => {
-            const localDt = backendTimestampToLocal(r.timestamp);
-            return {
-            initials: r.name
-              ? r.name.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() || "UP"
-              : "UP",
-            name: r.name || "Unrecognized person",
-            id: r.identifier_value || "Not available",
-            institution: "SRM GROUP OF INSTITUTIONS TRICHY",
-            department: r.department || "Not available",
-            block: r.location_block || "Main Gate",
-            time: localDt.time,
-            dateTime: localDt.dateTime,
-            event: "Denied",
-            tone: "red",
-            personType: "Unauthorised",
-            category: "Unauthorised visitor",
-            accessCategory: "Unauthorized",
-            logId: r.record_identifier,
-            phoneNumber: r.phone_number,
-            guard: r.guard_name || "Security Guard",
-            guardNumber: r.guard_code || "SG-101",
-            guardNotes: r.flag_reason || "Identity could not be verified at the gate.",
-            entries: 1,
-            decision: r.review_status === "Authorised" ? "Authorised" : "Denied",
-            photo: r.snapshot_url || undefined,
-            reviewActions: r.review_actions,
-            reviewStatus: r.review_status,
-            actionTaken: (r.review_actions && r.review_actions.length > 0) ? r.review_actions[r.review_actions.length - 1].action_taken : undefined,
-            address: (r.review_actions && r.review_actions.length > 0 && r.review_actions[r.review_actions.length - 1].address) || undefined,
-            location: r.location_block || (r.review_actions && r.review_actions.length > 0 && r.review_actions[r.review_actions.length - 1].location) || undefined,
-            vehicleNumber: (r.review_actions && r.review_actions.length > 0 && r.review_actions[r.review_actions.length - 1].vehicle_number) || undefined,
-          };
-          });
-          setApiRecords(mapped);
+        if (active && Array.isArray(data)) {
+          setMisbehaviourReports(data.filter(r => r.classification === "AUTHORISED"));
         }
       })
-      .catch(err => {
-        if (active) {
-          console.warn("Could not fetch supervisor unauthorized records:", err);
-          setApiRecords(null);
-        }
-      });
-
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [auditFrom, auditTo]);
+  }, []);
 
-  // Fallback for Tab 1 (Unauthorised Entries)
-  const fallbackUnauthRows = currentLogs.filter(row => {
-    if (row.accessCategory !== "Unauthorized") return false;
-    const recordDate = row.dateTime.slice(0, 10);
-    if (recordDate < auditFrom || recordDate > auditTo) return false;
-    if (scope === "cso") return true;
-    return assignedGuardNumbers.has(row.guardNumber) || (row.guard && row.guard.includes("Selvam"));
+  const filteredMisbehaviour = misbehaviourReports.filter(r => {
+    const dt = (r.created_at || "").slice(0, 10);
+    if (dt && auditFrom && dt < auditFrom) return false;
+    if (dt && auditTo && dt > auditTo) return false;
+    return true;
   });
-
-  const baseUnauthRows = apiRecords !== null ? apiRecords : fallbackUnauthRows;
-  const mockUnauthInPeriod = sampleMockUnauthorizedRecords.filter(row => {
-    const recordDate = row.dateTime.slice(0, 10);
-    return recordDate >= auditFrom && recordDate <= auditTo;
-  });
-  const existingKeys = new Set(baseUnauthRows.map(r => r.logId || `${r.name}-${r.dateTime}`));
-  const unauthRows = [
-    ...baseUnauthRows,
-    ...mockUnauthInPeriod.filter(r => !existingKeys.has(r.logId || `${r.name}-${r.dateTime}`)),
-  ];
 
   const deviceCounts = useActiveDeviceCounts();
   const auditMergedWorklog = mergeWorklogWithDevices(
@@ -6460,20 +6505,6 @@ function Audit({
         title={tr("Campus records", "வளாகப் பதிவுகள்")}
         subtitle={scope === "cso" ? "All institutions · CSO scope" : tr("Institution B · Campus Supervisor scope", "நிறுவனம் B · வளாக மேற்பார்வையாளர் வரம்பு")}
         back={() => go("home")}
-        action={
-          activeTab === "unauthorised" ? (
-            <div className="header-actions">
-              <button
-                className="icon-btn"
-                onClick={() => exportRecordsToCsv(unauthRows, reviews, true)}
-                aria-label={tr("Export unauthorized records as CSV", "அனுமதியற்ற பதிவுகளை CSV ஆக ஏற்றுமதி செய்")}
-                title={tr("Export CSV with 7 standard columns", "7 நிலையான நெடுவரிசைகளுடன் CSV ஏற்றுமதி")}
-              >
-                <FileClock size={18} />
-              </button>
-            </div>
-          ) : undefined
-        }
       />
       <div className="page-content">
         <section className="filter-panel supervisor-audit-filters">
@@ -6481,13 +6512,13 @@ function Audit({
             <div className="audit-filter-row">
               <button
                 type="button"
-                className={`audit-filter-btn ${activeTab === "unauthorised" ? "active" : ""}`}
+                className={`audit-filter-btn ${activeTab === "misbehaviour" ? "active" : ""}`}
                 onClick={() => {
-                  setActiveTab("unauthorised");
+                  setActiveTab("misbehaviour");
                   setSelectedOfficerName(null);
                 }}
               >
-                {tr("Unauthorised Entries", "அனுமதியற்ற நுழைவுகள்")}
+                {tr("Misbehaviour Reports", "தவறான நடத்தை அறிக்கைகள்")}
               </button>
               <button
                 type="button"
@@ -6522,13 +6553,21 @@ function Audit({
           </div>
         </section>
 
-        {activeTab === "unauthorised" && (
+        {activeTab === "misbehaviour" && (
           <>
             <div className="result-count">
-              <strong>{unauthRows.length} {tr("results", "முடிவுகள்")}</strong>
+              <strong>{filteredMisbehaviour.length} {tr("results", "முடிவுகள்")}</strong>
             </div>
-            <UnauthorisedEntriesTable rows={unauthRows} reviews={reviews} />
-            {unauthRows.length === 0 && (
+            <div className="alert-list">
+              {filteredMisbehaviour.map(report => (
+                <ReportAlertCard
+                  key={report.report_id}
+                  report={report}
+                  onOpen={item => setSelectedReport(item)}
+                />
+              ))}
+            </div>
+            {filteredMisbehaviour.length === 0 && (
               <div className="empty-state">
                 <FileClock size={25} />
                 <strong>{tr("No matching records", "பொருந்தும் பதிவுகள் இல்லை")}</strong>
@@ -6568,6 +6607,17 @@ function Audit({
           </>
         )}
       </div>
+      {selectedReport && (
+        <ReportDetailModal
+          report={selectedReport}
+          role="supervisor"
+          onClose={() => setSelectedReport(null)}
+          onReportUpdated={updated => {
+            setMisbehaviourReports(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)));
+            setSelectedReport(updated);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -6594,12 +6644,9 @@ function Alerts({
   const { isTamil, tr } = useLanguage();
   const currentLogs = logs ?? logRows;
   const alertRows = currentLogs.filter(row => {
-    if (row.accessCategory !== "Unauthorized") return false;
-    if (role === "security") return row.block === "Main Gate";
-    if (role === "warden") return row.block === "Bharathi Hostel" || row.guard === roleMeta.warden.name;
-    if (role === "staff") return row.institution === "Institution B" && row.block === "Block A";
-    if (role === "supervisor") return assignedGuardNumbers.has(row.guardNumber) || row.block === "Bharathi Hostel" || row.guardNumber === "WRD-B-0011" || row.guard === roleMeta.warden.name || (row.guard && row.guard.includes("Selvam"));
-    return assignedGuardNumbers.has(row.guardNumber);
+    // Unauthorised notifications and records are visible to CSO only
+    if (role !== "cso") return false;
+    return row.accessCategory === "Unauthorized";
   });
   const [readKeys, setReadKeys] = useState<string[]>([]);
   const [alertOrder, setAlertOrder] = useState(() => alertRows.map(recordKey));
@@ -6607,8 +6654,8 @@ function Alerts({
   const [dialog, setDialog] = useState<"unauthorised" | "revoke" | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Security Reports state (Security, Supervisor & CSO Portals share live DB reports)
-  const isReportPortal = role === "security" || role === "supervisor" || role === "cso";
+  // Security Reports state (Security, Supervisor, Manager & CSO Portals share live DB reports)
+  const isReportPortal = role === "security" || role === "supervisor" || role === "cso" || role === "manager";
   const [reportsList, setReportsList] = useState<SecurityReport[]>([]);
   const [selectedReport, setSelectedReport] = useState<SecurityReport | null>(null);
   const [reportFilter, setReportFilter] = useState<"all" | "reports" | "alerts">("all");
@@ -6627,7 +6674,11 @@ function Alerts({
       fetchReports()
         .then(data => {
           if (Array.isArray(data)) {
-            setReportsList(data);
+            if (role === "manager" || role === "supervisor") {
+              setReportsList(data.filter(r => r.classification === "AUTHORISED"));
+            } else {
+              setReportsList(data);
+            }
           }
         })
         .catch(() => {});
@@ -6802,7 +6853,7 @@ function Alerts({
       errors.purpose = tr("Purpose is required.", "நோக்கம் கட்டாயம்.");
     }
     if (!actionTaken.trim()) {
-      errors.actionTaken = tr("Action taken is required.", "எடுத்த நடவடிக்கை கட்டாயம்.");
+      errors.actionTaken = tr("Report is required.", "அறிக்கை கட்டாயம்.");
     }
 
     if (Object.keys(errors).length > 0) {
@@ -7061,7 +7112,7 @@ function Alerts({
           <section className="info-card alert-intruder-card">
             <div className="card-kicker"><Camera size={15} />{tr("CAPTURED INTRUDER PHOTOGRAPH", "பதிவு செய்யப்பட்ட நபரின் புகைப்படம்")}</div>
             <div className="alert-intruder-detail-preview">
-              <img src={selected.photo} alt="Captured Intruder" className="alert-detail-photo" />
+              <img src={selected.photo} alt="Captured Intruder" className="alert-detail-photo photo-ring-unauthorised" />
               <div className="alert-detail-photo-meta">
                 <Status tone="red">{tr("LIVE CAMERA CAPTURE", "நேரலை கேமரா பதிவு")}</Status>
                 <p>{tr(`Captured during facial scan at ${selected.block}`, `${selected.block} இல் முக ஸ்கேன் போது எடுக்கப்பட்டது`)}</p>
@@ -7080,18 +7131,17 @@ function Alerts({
                 <div><dt>{tr("Name", "பெயர்")}</dt><dd>{latestUnauth.full_name || selected.name}</dd></div>
                 {latestUnauth.address && <div><dt>{tr("Address", "முகவரி")}</dt><dd>{latestUnauth.address}</dd></div>}
                 {latestUnauth.contact_number && <div><dt>{tr("Contact number", "தொலைபேசி எண்")}</dt><dd>{latestUnauth.contact_number}</dd></div>}
-                {latestUnauth.vehicle_number && <div><dt>{tr("Vehicle number", "வாகன எண்")}</dt><dd>{latestUnauth.vehicle_number}</dd></div>}
                 {latestUnauth.purpose && <div><dt>{tr("Purpose", "நோக்கம்")}</dt><dd>{latestUnauth.purpose}</dd></div>}
                 <div><dt>{tr("Incident location", "சம்பவ இடம்")}</dt><dd>{latestUnauth.location || selected.block}</dd></div>
                 <div><dt>{tr("Incident date & time", "சம்பவ தேதி & நேரம்")}</dt><dd>{latestUnauth.incident_datetime ? latestUnauth.incident_datetime.replace("T", " ") : selected.dateTime.replace("T", " ")}</dd></div>
-                <div><dt>{tr("Action taken", "எடுத்த நடவடிக்கை")}</dt><dd>{latestUnauth.action_taken || latestUnauth.reason}</dd></div>
+                <div><dt>{tr("Report", "அறிக்கை")}</dt><dd>{latestUnauth.action_taken || latestUnauth.reason}</dd></div>
                 <div><dt>{tr("Decision recorded by", "முடிவைப் பதிவு செய்தவர்")}</dt><dd>{latestUnauth.actor} · {latestUnauth.actorNumber}</dd></div>
               </dl>
             </section>
           );
         })()}
-        <section className="info-card action-history"><div className="card-kicker"><History size={15} />{tr("ACTION HISTORY", "நடவடிக்கை வரலாறு")}</div><div className="history-list"><div><i><Shield size={13} /></i><p><strong>{tr("Original event recorded", "அசல் நிகழ்வு பதிவு செய்யப்பட்டது")}</strong><span>{selected.guard} · {selected.guardNumber}</span><small>{selected.dateTime.replace("T", " ")} · {selected.block}</small></p></div>{review.actions.map((action, index) => <div key={`${action.timestamp}${index}`}><i className={action.type === "Unauthorised" ? "danger-history" : ""}>{action.type === "Verified" || action.type === "Authorised" || action.type === "Revoked" ? <Check size={13} /> : <ShieldAlert size={13} />}</i><p><strong>{translateStatusText(isTamil, action.type)}</strong><span>{action.actor} · {action.actorNumber}</span><small>{action.timestamp}{action.reason ? ` · ${action.reason}` : ""}</small>{action.full_name && <small className="action-history-details">{tr("Name", "பெயர்")}: {action.full_name} · {tr("Contact", "தொடர்பு")}: {action.contact_number || "N/A"} · {tr("Location", "இடம்")}: {action.location || "N/A"}{action.vehicle_number ? ` · ${tr("Vehicle", "வாகனம்")}: ${action.vehicle_number}` : ""}{action.purpose ? ` · ${tr("Purpose", "நோக்கம்")}: ${action.purpose}` : ""}</small>}</p></div>)}</div></section>
-        {(role === "supervisor" || role === "cso") && (
+        <section className="info-card action-history"><div className="card-kicker"><History size={15} />{tr("ACTION HISTORY", "நடவடிக்கை வரலாறு")}</div><div className="history-list"><div><i><Shield size={13} /></i><p><strong>{tr("Original event recorded", "அசல் நிகழ்வு பதிவு செய்யப்பட்டது")}</strong><span>{selected.guard} · {selected.guardNumber}</span><small>{selected.dateTime.replace("T", " ")} · {selected.block}</small></p></div>{review.actions.map((action, index) => <div key={`${action.timestamp}${index}`}><i className={action.type === "Unauthorised" ? "danger-history" : ""}>{action.type === "Verified" || action.type === "Authorised" || action.type === "Revoked" ? <Check size={13} /> : <ShieldAlert size={13} />}</i><p><strong>{translateStatusText(isTamil, action.type)}</strong><span>{action.actor} · {action.actorNumber}</span><small>{action.timestamp}{action.reason ? ` · ${action.reason}` : ""}</small>{action.full_name && <small className="action-history-details">{tr("Name", "பெயர்")}: {action.full_name} · {tr("Contact", "தொடர்பு")}: {action.contact_number || "N/A"} · {tr("Location", "இடம்")}: {action.location || "N/A"}{action.purpose ? ` · ${tr("Purpose", "நோக்கம்")}: ${action.purpose}` : ""}</small>}</p></div>)}</div></section>
+        {role === "cso" && (
           <div className="review-actions two-actions">
             <Button
               variant="warning"
@@ -7180,18 +7230,6 @@ function Alerts({
               </label>
 
               <label className="field">
-                <span>{tr("Vehicle Number", "வாகன எண்")}</span>
-                <VoiceCommentField
-                  fieldId={`alert-unauth-vehicle-${recordKey(selected)}`}
-                  as="input"
-                  autoCapitalize="characters"
-                  value={unauthVehicleNumber}
-                  onChangeValue={setUnauthVehicleNumber}
-                  placeholder={tr("Enter vehicle registration number", "வாகனப் பதிவு எண்ணை உள்ளிடவும்")}
-                />
-              </label>
-
-              <label className="field">
                 <span>{tr("Purpose", "நோக்கம்")} *</span>
                 <VoiceCommentField
                   fieldId={`alert-unauth-purpose-${recordKey(selected)}`}
@@ -7207,7 +7245,7 @@ function Alerts({
               </label>
 
               <label className="field">
-                <span>{tr("Action Taken", "எடுத்த நடவடிக்கை")} *</span>
+                <span>{tr("Report", "அறிக்கை")} *</span>
                 <VoiceCommentField
                   fieldId={`alert-action-taken-${recordKey(selected)}`}
                   value={actionTaken}
@@ -7216,7 +7254,7 @@ function Alerts({
                     if (val.trim()) setFormErrors(prev => ({ ...prev, actionTaken: "" }));
                   }}
                   rows={2}
-                  placeholder={tr("Enter the action taken...", "எடுத்த நடவடிக்கையை உள்ளிடவும்...")}
+                  placeholder={tr("Enter the report...", "அறிக்கையை உள்ளிடவும்...")}
                 />
                 {formErrors.actionTaken && <small className="field-error">{formErrors.actionTaken}</small>}
               </label>
@@ -7353,24 +7391,49 @@ function Alerts({
         <div style={{ display: "flex", gap: "8px", margin: "0 0 12px 0", overflowX: "auto" }}>
           <button
             type="button"
-            className={`filter-chip ${activeFilter === "all" ? "active" : ""}`}
-            onClick={() => setActiveFilter("all")}
+            className={`filter-chip ${activeFilter === "all" && reportFilter === "all" ? "active" : ""}`}
+            onClick={() => {
+              setActiveFilter("all");
+              setReportFilter("all");
+            }}
             style={{
               padding: "6px 14px",
               borderRadius: "20px",
               border: "1px solid var(--line)",
-              background: activeFilter === "all" ? "var(--blue)" : "#fff",
-              color: activeFilter === "all" ? "#fff" : "#475569",
+              background: activeFilter === "all" && reportFilter === "all" ? "var(--blue)" : "#fff",
+              color: activeFilter === "all" && reportFilter === "all" ? "#fff" : "#475569",
               fontSize: "12px",
               fontWeight: "600",
             }}
           >
-            All Notifications
+            All Notifications ({reportsList.length + requestsList.length})
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${reportFilter === "reports" ? "active" : ""}`}
+            onClick={() => {
+              setActiveFilter("all");
+              setReportFilter("reports");
+            }}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "20px",
+              border: "1px solid var(--line)",
+              background: reportFilter === "reports" ? "var(--blue)" : "#fff",
+              color: reportFilter === "reports" ? "#fff" : "#475569",
+              fontSize: "12px",
+              fontWeight: "600",
+            }}
+          >
+            Misbehaviour ({reportsList.length})
           </button>
           <button
             type="button"
             className={`filter-chip ${activeFilter === "requests" ? "active" : ""}`}
-            onClick={() => setActiveFilter("requests")}
+            onClick={() => {
+              setActiveFilter("requests");
+              setReportFilter("all");
+            }}
             style={{
               padding: "6px 14px",
               borderRadius: "20px",
@@ -7401,7 +7464,7 @@ function Alerts({
         </div>
       )}
 
-      {isReportPortal && (
+      {isReportPortal && role !== "manager" && (
         <div style={{ display: "flex", gap: "8px", margin: "0 0 12px 0", overflowX: "auto" }}>
           <button
             type="button"
@@ -7433,28 +7496,30 @@ function Alerts({
               fontWeight: "600",
             }}
           >
-            {tr(`Reports (${reportsList.length})`, `அறிக்கைகள் (${reportsList.length})`)}
+            {tr(`Misbehaviour (${reportsList.length})`, `தவறான நடத்தை (${reportsList.length})`)}
           </button>
-          <button
-            type="button"
-            className={`filter-chip ${reportFilter === "alerts" ? "active" : ""}`}
-            onClick={() => setReportFilter("alerts")}
-            style={{
-              padding: "6px 14px",
-              borderRadius: "20px",
-              border: "1px solid var(--line)",
-              background: reportFilter === "alerts" ? "var(--blue)" : "#fff",
-              color: reportFilter === "alerts" ? "#fff" : "#475569",
-              fontSize: "12px",
-              fontWeight: "600",
-            }}
-          >
-            {tr(`Alerts (${alertRows.length})`, `எச்சரிக்கைகள் (${alertRows.length})`)}
-          </button>
+          {role === "cso" && (
+            <button
+              type="button"
+              className={`filter-chip ${reportFilter === "alerts" ? "active" : ""}`}
+              onClick={() => setReportFilter("alerts")}
+              style={{
+                padding: "6px 14px",
+                borderRadius: "20px",
+                border: "1px solid var(--line)",
+                background: reportFilter === "alerts" ? "var(--blue)" : "#fff",
+                color: reportFilter === "alerts" ? "#fff" : "#475569",
+                fontSize: "12px",
+                fontWeight: "600",
+              }}
+            >
+              {tr(`Unauthorised (${alertRows.length})`, `அனுமதியற்றவை (${alertRows.length})`)}
+            </button>
+          )}
         </div>
       )}
 
-      {role !== "admin" && role !== "manager" && (
+      {role === "cso" && (
         <div className="notification-legend"><span><i />{tr("Unread", "படிக்காதவை")}</span><strong>{alertRows.filter(row => reviewFor(reviews, row).status === "Pending Verification").length} {tr("pending verification", "சரிபார்ப்பு நிலுவையில்")}</strong></div>
       )}
 
@@ -7549,8 +7614,8 @@ function Alerts({
           );
         })}
 
-        {/* SUBMITTED SECURITY REPORTS (DIRECT CSO & SUPERVISOR ROUTING) */}
-        {isReportPortal && reportFilter !== "alerts" && reportsList.map(report => (
+        {/* SUBMITTED SECURITY REPORTS (DIRECT CSO, MANAGER & SUPERVISOR ROUTING) */}
+        {isReportPortal && activeFilter !== "requests" && reportFilter !== "alerts" && reportsList.map(report => (
           <ReportAlertCard
             key={report.report_id}
             report={report}
@@ -7579,7 +7644,7 @@ function Alerts({
               onClick={() => openAlert(row)}
             >
               {hasPhoto ? (
-                <div className="alert-intruder-col">
+                <div className="alert-intruder-col photo-ring-unauthorised">
                   <img src={row.photo} alt="Captured Intruder" className="alert-intruder-photo" />
                 </div>
               ) : (
@@ -7635,7 +7700,7 @@ function Alerts({
             </article>
           );
         })}
-        {role !== "warden" && (!isReportPortal || reportFilter !== "reports") && <article className="alert-card muted" onClick={() => setReadKeys(current => current.includes("location-alert") ? current : [...current, "location-alert"])}><div className="alert-symbol amber-bg"><MapPin size={20} /></div><div><span>{tr("LOCATION ACCESS ALERT", "இட அணுகல் எச்சரிக்கை")}</span><h3>{tr("Device location unavailable", "சாதன இருப்பிடம் கிடைக்கவில்லை")}</h3><p>{tr("Live device location permission is unavailable. Recorded gate locations remain available in logs.", "நேரலை சாதன இருப்பிட அனுமதி இல்லை. பதிவு செய்யப்பட்ட வாயில் இடங்கள் பதிவுகளில் உள்ளன.")}</p><div className="notification-location"><MapPin size={12} />Main Gate — Institution B</div><div className="alert-meta"><b>2025-06-16 10:45</b><Status tone="amber">{tr("Permission unavailable", "அனுமதி இல்லை")}</Status></div></div></article>}
+        {role === "cso" && (!isReportPortal || reportFilter !== "reports") && <article className="alert-card muted" onClick={() => setReadKeys(current => current.includes("location-alert") ? current : [...current, "location-alert"])}><div className="alert-symbol amber-bg"><MapPin size={20} /></div><div><span>{tr("LOCATION ACCESS ALERT", "இட அணுகல் எச்சரிக்கை")}</span><h3>{tr("Device location unavailable", "சாதன இருப்பிடம் கிடைக்கவில்லை")}</h3><p>{tr("Live device location permission is unavailable. Recorded gate locations remain available in logs.", "நேரலை சாதன இருப்பிட அனுமதி இல்லை. பதிவு செய்யப்பட்ட வாயில் இடங்கள் பதிவுகளில் உள்ளன.")}</p><div className="notification-location"><MapPin size={12} />Main Gate — Institution B</div><div className="alert-meta"><b>2025-06-16 10:45</b><Status tone="amber">{tr("Permission unavailable", "அனுமதி இல்லை")}</Status></div></div></article>}
       </div>
     </div>
     {isReportPortal && selectedReport && (
@@ -7688,7 +7753,7 @@ function ForgotPassword({ go }: { go: (screen: Screen) => void }) {
 function AccessDenied({ role, go }: { role: Role; go: (screen: Screen) => void }) {
   return <>
     <TopBar title="Access denied" subtitle={roleMeta[role].label} back={() => go("home")} />
-    <div className="page-content"><div className="empty-state"><Lock size={28} /><strong>You do not have permission</strong><span>This area is reserved for Super admin. Your role cannot open administrative configuration or user management. This attempt has been recorded in the audit history.</span></div>
+    <div className="page-content"><div className="empty-state"><Lock size={28} /><strong>You do not have permission</strong><span>You do not have permission to access this area with your current role. This attempt has been recorded in the audit history.</span></div>
       <Button onClick={() => go("home")}>Return to dashboard</Button></div>
   </>;
 }
@@ -7703,11 +7768,11 @@ function OversightHome({
   const cso = role === "cso";
   const stats = cso
     ? [["8,426", "Authorized"], ["27", "Unauthorized"]]
-    : [["1,842", "Authorized"], ["6", "Unauthorized"]];
+    : [["1,842", "Authorized"]];
   return <>
     <TopBar title="Campus Secure" subtitle={cso ? "CSO Portal" : "Manager Portal"} action={<Status tone="green">{cso ? "All institutions" : "Institution B"}</Status>} />
     <div className="page-content"><ProfileHead role={role} go={go} />
-      <section className="admin-hero"><div><span>{cso ? "ALL CAMPUS ENTRIES TODAY" : "INSTITUTION B ENTRIES TODAY"}</span><strong>{cso ? "8,453" : "1,854"}</strong></div>{cso ? <ShieldAlert size={50} /> : <Building2 size={50} />}</section>
+      <section className="admin-hero"><div><span>{cso ? "ALL CAMPUS ENTRIES TODAY" : "INSTITUTION B ENTRIES TODAY"}</span><strong>{cso ? "8,453" : "1,842"}</strong></div>{cso ? <ShieldAlert size={50} /> : <Building2 size={50} />}</section>
       <div className="dashboard-stats">{stats.map(([value, label]) => <div key={label}><strong>{value}</strong><small>{label}</small></div>)}</div>
       {cso && (
         <div className="guard-actions" style={{ marginBottom: "14px" }}>
@@ -7722,14 +7787,14 @@ function OversightHome({
         </div>
       )}
       <div className="admin-list">
-        {cso && <button onClick={() => go("campus-entries")}><span><DoorOpen size={21} /></span><div><strong>Campus entry logs</strong><small>All institutions · Filter by institution &amp; block</small></div><ChevronRight size={18} /></button>}
+        {cso && <button onClick={() => go("campus-entries")}><span><DoorOpen size={21} /></span><div><strong>Campus entries</strong><small>All institutions · Misbehaviour &amp; Unauthorised</small></div><ChevronRight size={18} /></button>}
         {cso && <button onClick={() => go("login-logs")}><span><FileClock size={21} /></span><div><strong>Worklog</strong><small>All institutions · Security &amp; supervisors</small></div><ChevronRight size={18} /></button>}
         {cso && <button onClick={() => go("create-guard")}><span><UserPlus size={21} /></span><div><strong>Securities &amp; Supervisors</strong><small>All institutions · View, edit &amp; bulk import</small></div><ChevronRight size={18} /></button>}
-        <button onClick={() => go("manager-students")}><span><Users size={21} /></span><div><strong>{cso ? "Manage campus students" : "Manage institution students"}</strong><small>{cso ? "All institutions · View & edit student details" : "View & edit student details"}</small></div><ChevronRight size={18} /></button>
+        {!cso && <button onClick={() => go("manager-students")}><span><Users size={21} /></span><div><strong>Manage institution students</strong><small>View & edit student details</small></div><ChevronRight size={18} /></button>}
         {!cso && <button onClick={() => go("institution-users")}><span><UserCog size={21} /></span><div><strong>Institution users</strong><small>Manage officers & staff</small></div><ChevronRight size={18} /></button>}
         {!cso && <button onClick={() => go("campus-entries")}><span><DoorOpen size={21} /></span><div><strong>Institution entry logs</strong></div><ChevronRight size={18} /></button>}
         {!cso && <button onClick={() => go("admin-audit-logs")}><span><FileClock size={21} /></span><div><strong>Institution audit logs</strong><small>Track all changes & edits made</small></div><ChevronRight size={18} /></button>}
-        {!cso && <button onClick={() => go("alerts")}><span><Bell size={21} /></span><div><strong>Alerts from security</strong></div><ChevronRight size={18} /></button>}
+        {!cso && <button onClick={() => go("alerts")}><span><Bell size={21} /></span><div><strong>Alerts &amp; Misbehaviour</strong></div><ChevronRight size={18} /></button>}
       </div>
     </div>
   </>;
@@ -8167,21 +8232,27 @@ function CampusEntries({
 }: {
   go: (screen: Screen) => void;
   reviews: Record<string, ReviewRecord>;
-  scope?: "admin" | "institution";
+  scope?: "admin" | "institution" | "cso";
   fieldVisibility?: LogFieldVisibility;
   logs?: LogRecord[];
 }) {
-  const [institution, setInstitution] = useState(scope === "institution" ? "Institution B" : "All institutions");
+  const isCsoScope = scope === "cso";
+  const isManagerScope = scope === "institution";
+  const [institution, setInstitution] = useState(isManagerScope ? "Institution B" : "All institutions");
   const [block, setBlock] = useState("All blocks");
   const [category, setCategory] = useState("All Categories");
   const [query, setQuery] = useState("");
   const [fromDate, setFromDate] = useState("2025-06-16T08:00");
   const [toDate, setToDate] = useState(() => `${getLocalIsoDate()}T23:59`);
   const [dbLogs, setDbLogs] = useState<LogRecord[] | null>(null);
+  const [misbehaviourRows, setMisbehaviourRows] = useState<LogRecord[]>([]);
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_URL}/api/v1/access-logs/?limit=300`)
+    const token = localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+
+    fetch(`${API_BASE_URL}/api/v1/access-logs/?limit=300`, { headers })
       .then(res => (res.ok ? res.json() : null))
       .then((data: any[]) => {
         if (!active || !Array.isArray(data)) return;
@@ -8192,7 +8263,6 @@ function CampusEntries({
           const address = (item.review_actions && item.review_actions.length > 0) ? item.review_actions[item.review_actions.length - 1].address : undefined;
           const contactNumber = (item.review_actions && item.review_actions.length > 0) ? item.review_actions[item.review_actions.length - 1].contact_number : item.phone_number;
           const loc = (item.review_actions && item.review_actions.length > 0) ? item.review_actions[item.review_actions.length - 1].location : item.location_block;
-          const vehicleNumber = (item.review_actions && item.review_actions.length > 0) ? item.review_actions[item.review_actions.length - 1].vehicle_number : item.vehicle_number;
           return {
             initials: item.name ? item.name.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() || "UP" : "UP",
             name: item.name || "Unrecognized person",
@@ -8220,16 +8290,59 @@ function CampusEntries({
             actionTaken,
             address,
             location: loc,
-            vehicleNumber,
           };
         });
         setDbLogs(mapped);
       })
       .catch(() => {});
+
+    if (isCsoScope) {
+      fetchReports()
+        .then(reports => {
+          if (!active || !Array.isArray(reports)) return;
+          const mappedMis: LogRecord[] = reports
+            .filter(r => r.classification === "AUTHORISED")
+            .map(r => {
+              const { dateTime: dt, time: timePart } = backendTimestampToLocal(r.created_at);
+              const details = r.authorisation_details || {};
+              const isRevoked = r.status === "REVOKED";
+              return {
+                initials: r.person_name ? r.person_name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "MB" : "MB",
+                name: r.person_name,
+                id: r.register_number || "Not available",
+                institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+                department: details.department || "Not available",
+                year: details.year,
+                residence: details.residence_type === "Hosteller" || details.residence_type === "Hostel" ? "Hosteller" : "Day scholar",
+                block: r.location_block || "Main Gate",
+                time: timePart,
+                dateTime: dt,
+                event: "Denied",
+                tone: isRevoked ? "green" : "amber",
+                personType: details.person_type === "Staff" ? "Staff" : "Student",
+                category: "Misbehaviour",
+                accessCategory: "Misbehaviour",
+                logId: r.report_id,
+                phoneNumber: r.mobile_number,
+                guard: r.reported_by_name,
+                guardNumber: r.reported_by_identifier || r.reported_by_username,
+                guardNotes: r.security_comments || "Misbehaviour reported",
+                entries: 1,
+                decision: "Denied",
+                photo: r.proof_photo || undefined,
+                actionTaken: r.cso_comments || r.supervisor_comments || r.security_comments || r.status,
+                reviewStatus: isRevoked ? "Revoked" : "Pending Verification",
+              };
+            });
+          setMisbehaviourRows(mappedMis);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [isCsoScope]);
 
   const blocksByInst: Record<string, string[]> = {
     "Institution B": ["Main Gate", "Block A", "Block B", "Library Block", "Bharathi Hostel"],
@@ -8244,26 +8357,34 @@ function CampusEntries({
     : ["All blocks", ...(blocksByInst[institution] || ["Main Gate", "Block A", "Block B"])];
 
   const baseSourceLogs = dbLogs && dbLogs.length > 0 ? dbLogs : (logs ?? logRows);
-  const currentSourceLogs = [
-    ...baseSourceLogs,
-    ...sampleMockUnauthorizedRecords.filter(m => !baseSourceLogs.some(b => b.logId === m.logId)),
-  ];
+  const currentSourceLogs = isManagerScope
+    ? baseSourceLogs.filter(row => !isRowUnauthorized(row, reviewFor(reviews, row)) && row.accessCategory !== "Unauthorized")
+    : isCsoScope
+    ? [
+        ...misbehaviourRows,
+        ...baseSourceLogs.filter(row => isRowUnauthorized(row, reviewFor(reviews, row)) || row.accessCategory === "Unauthorized"),
+        ...sampleMockUnauthorizedRecords.filter(m => !baseSourceLogs.some(b => b.logId === m.logId)),
+      ]
+    : [
+        ...baseSourceLogs,
+        ...sampleMockUnauthorizedRecords.filter(m => !baseSourceLogs.some(b => b.logId === m.logId)),
+      ];
 
   const rows = currentSourceLogs.filter(row =>
     row.accessCategory !== "Visitors" &&
-    (scope === "institution"
+    (isManagerScope
       ? row.institution === "Institution B" || row.institution.includes("TRICHY") || assignedGuardNumbers.has(row.guardNumber)
       : (institution === "All institutions" || row.institution === institution || (institution === "Institution B" && row.institution.includes("TRICHY")))) &&
     (block === "All blocks" || row.block === block) &&
     (category === "All Categories" || recordCategory(reviews, row) === category) &&
     row.dateTime >= fromDate && row.dateTime <= toDate &&
-    (!query || `${row.name} ${row.id} ${row.institution} ${row.department} ${row.guard} ${row.address || ""} ${row.vehicleNumber || ""} ${row.phoneNumber || ""}`.toLowerCase().includes(query.toLowerCase()))
+    (!query || `${row.name} ${row.id} ${row.institution} ${row.department} ${row.guard} ${row.address || ""} ${row.phoneNumber || ""}`.toLowerCase().includes(query.toLowerCase()))
   ).sort((a, b) => b.dateTime.localeCompare(a.dateTime));
 
   return <>
     <TopBar
-      title={scope === "institution" ? "Institution records" : "Campus records"}
-      subtitle={scope === "institution" ? "Institution B · Read-only records" : "All institutions · Read-only"}
+      title={isManagerScope ? "Institution records" : isCsoScope ? "Campus entries" : "Campus records"}
+      subtitle={isManagerScope ? "Institution B · Read-only records" : isCsoScope ? "All institutions · Misbehaviour & Unauthorised" : "All institutions · Read-only"}
       back={() => go("home")}
       action={
         <div className="header-actions">
@@ -8276,14 +8397,14 @@ function CampusEntries({
     <div className="page-content">
       <div className="search-input">
         <Search size={17} />
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder={scope === "institution" ? "Search name, ID, department or security" : "Search person, institution or department"} />
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder={isManagerScope ? "Search name, ID, department or security" : "Search person, institution or department"} />
         {query && <button onClick={() => setQuery("")}>Clear</button>}
       </div>
       <section className="filter-panel admin-filters">
         <div className="filter-fields">
           <Field label="Institution">
             <select
-              disabled={scope === "institution"}
+              disabled={isManagerScope}
               value={institution}
               onChange={event => {
                 setInstitution(event.target.value);
@@ -8301,10 +8422,25 @@ function CampusEntries({
           </Field>
           <Field label="Category">
             <select value={category} onChange={event => setCategory(event.target.value)}>
-              <option>All Categories</option>
-              <option>Authorized</option>
-              <option>Unauthorized</option>
-              <option>Revoked</option>
+              <option value="All Categories">All Categories</option>
+              {isCsoScope ? (
+                <>
+                  <option value="Misbehaviour">Misbehaviour</option>
+                  <option value="Unauthorized">Unauthorised</option>
+                  <option value="Revoked">Revoked</option>
+                </>
+              ) : isManagerScope ? (
+                <>
+                  <option value="Authorized">Authorized</option>
+                  <option value="Revoked">Revoked</option>
+                </>
+              ) : (
+                <>
+                  <option value="Authorized">Authorized</option>
+                  <option value="Unauthorized">Unauthorized</option>
+                  <option value="Revoked">Revoked</option>
+                </>
+              )}
             </select>
           </Field>
         </div>
@@ -8314,26 +8450,61 @@ function CampusEntries({
         <span>to</span>
         <label><Clock3 size={15} /><span>To</span><input type="datetime-local" value={toDate} onChange={event => setToDate(event.target.value)} /></label>
       </div>
-      <div className="entry-overview two-column">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setCategory(category === "Authorized" ? "All Categories" : "Authorized")}
-          className={`overview-card-clickable ${category === "Authorized" ? "active-filter-green" : ""}`}
-        >
-          <strong>{rows.filter(row => recordCategory(reviews, row) === "Authorized").length}</strong>
-          <span>Authorized</span>
+      {isCsoScope ? (
+        <div className="entry-overview two-column">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setCategory(category === "Misbehaviour" ? "All Categories" : "Misbehaviour")}
+            className={`overview-card-clickable ${category === "Misbehaviour" ? "active-filter-green" : ""}`}
+          >
+            <strong>{rows.filter(row => recordCategory(reviews, row) === "Misbehaviour").length}</strong>
+            <span>Misbehaviour</span>
+          </div>
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setCategory(category === "Unauthorized" ? "All Categories" : "Unauthorized")}
+            className={`overview-card-clickable ${category === "Unauthorized" ? "active-filter-red" : ""}`}
+          >
+            <strong>{rows.filter(row => recordCategory(reviews, row) === "Unauthorized").length}</strong>
+            <span>Unauthorised</span>
+          </div>
         </div>
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setCategory(category === "Unauthorized" ? "All Categories" : "Unauthorized")}
-          className={`overview-card-clickable ${category === "Unauthorized" ? "active-filter-red" : ""}`}
-        >
-          <strong>{rows.filter(row => recordCategory(reviews, row) === "Unauthorized").length}</strong>
-          <span>Unauthorized</span>
+      ) : isManagerScope ? (
+        <div className="entry-overview">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setCategory(category === "Authorized" ? "All Categories" : "Authorized")}
+            className={`overview-card-clickable ${category === "Authorized" ? "active-filter-green" : ""}`}
+          >
+            <strong>{rows.filter(row => recordCategory(reviews, row) === "Authorized").length}</strong>
+            <span>Authorized</span>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="entry-overview two-column">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setCategory(category === "Authorized" ? "All Categories" : "Authorized")}
+            className={`overview-card-clickable ${category === "Authorized" ? "active-filter-green" : ""}`}
+          >
+            <strong>{rows.filter(row => recordCategory(reviews, row) === "Authorized").length}</strong>
+            <span>Authorized</span>
+          </div>
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setCategory(category === "Unauthorized" ? "All Categories" : "Unauthorized")}
+            className={`overview-card-clickable ${category === "Unauthorized" ? "active-filter-red" : ""}`}
+          >
+            <strong>{rows.filter(row => recordCategory(reviews, row) === "Unauthorized").length}</strong>
+            <span>Unauthorized</span>
+          </div>
+        </div>
+      )}
       <div className="manager-log-count"><strong>{rows.length}</strong><span>matching records</span></div>
       <AuditTable
         rows={rows}
@@ -9691,9 +9862,9 @@ function UnauthorizedNotifiedScreen({ go }: { go: (screen: Screen) => void }) {
       <div className="success-symbol warning-symbol">
         <ShieldAlert size={38} />
       </div>
-      <Status tone="amber">{tr("CAMPUS SUPERVISOR NOTIFIED", "வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
+      <Status tone="amber">{tr("CSO NOTIFIED", "CSO-க்குத் தெரிவிக்கப்பட்டது")}</Status>
       <h1>{tr("Unauthorized Event Recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1>
-      <p>{tr("Campus Supervisor has been notified.", "வளாக மேற்பார்வையாளருக்குத் தகவல் அனுப்பப்பட்டது.")}</p>
+      <p>{tr("Chief Security Officer (CSO) has been notified.", "தலைமைப் பாதுகாப்பு அதிகாரிக்கு (CSO) தகவல் அனுப்பப்பட்டது.")}</p>
       <Button onClick={() => go("scan")}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button>
       <Button variant="secondary" onClick={() => go("home")}>{tr("Return home", "முகப்புக்குத் திரும்பு")}</Button>
     </div>
@@ -9736,8 +9907,11 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (role === "cso") return;
     let active = true;
-    fetch(`${API_BASE_URL}/api/v1/students/?institution_id=1&limit=500`)
+    const token = localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+    fetch(`${API_BASE_URL}/api/v1/students/?institution_id=1&limit=500`, { headers })
       .then(res => (res.ok ? res.json() : null))
       .then(data => {
         if (!active || !Array.isArray(data)) return;
@@ -9775,6 +9949,8 @@ export default function App() {
           photo: item.photo_url,
           phoneNumber: item.phone_number || item.contact_number,
           contactNumber: item.contact_number,
+          localAddress: item.local_address,
+          permanentAddress: item.permanent_address,
         }));
         dbMapped.forEach(s => {
           const idx = studentMatches.findIndex(
@@ -9902,6 +10078,8 @@ export default function App() {
           institution_id: 1,
           phone_number: newStudent.phoneNumber || newStudent.contactNumber || "+91 98765 43219",
           contact_number: newStudent.contactNumber || newStudent.phoneNumber || "+91 98765 43219",
+          local_address: newStudent.localAddress,
+          permanent_address: newStudent.permanentAddress,
         }),
       });
     } catch (e) {
@@ -10482,11 +10660,15 @@ export default function App() {
       })
     );
 
+    const token = session?.token || localStorage.getItem("campus_token") || "";
+    const authHeaders: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) authHeaders["Authorization"] = `Bearer ${token}`;
+
     // Persist to PostgreSQL backend database
     const targetId = row.logId || key;
     fetch(`${API_BASE_URL}/api/v1/access-logs/${encodeURIComponent(targetId)}/review`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders,
       body: JSON.stringify({
         action_type: type,
         reason: actionReason,
@@ -10616,10 +10798,9 @@ export default function App() {
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
     else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
     else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.cso.name} editorRole="CSO" />;
-    else if (screen === "audit" || screen === "logs") content = <Audit go={go} reviews={reviews} scope="cso" logs={logs} />;
-    else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} scope="admin" logs={logs} />;
+    else if (screen === "audit" || screen === "logs" || screen === "manager-students" || screen === "add-student") content = <AccessDenied role={role} go={go} />;
+    else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} scope="cso" logs={logs} />;
     else if (screen === "login-logs") content = <Worklog go={go} scope="cso" session={session} />;
-    else if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} permissions={managerEditPermissions} editorName={roleMeta.cso.name} editorRole="CSO" />;
     else content = <OversightHome role="cso" go={go} />;
   } else if (role === "welfare") {
     if (screen === "welfare-logs") content = <WelfareBlockLogs reviews={reviews} />;

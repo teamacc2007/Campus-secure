@@ -7,20 +7,38 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from app.main import app
+from app.core.database import SessionLocal
+from app.models.user_device import UserDeviceSession
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def clear_device_sessions():
+    with SessionLocal() as db:
+        db.query(UserDeviceSession).delete()
+        db.commit()
+    yield
+    with SessionLocal() as db:
+        db.query(UserDeviceSession).delete()
+        db.commit()
 
 
 def test_login_success():
     response = client.post(
         "/api/v1/auth/login",
-        json={"username": "security", "password": "12345"},
+        json={"username": "security", "password": "12345", "device_id": "test-suite-dev"},
     )
     assert response.status_code == 200
     data = response.json()
     assert "access_token" in data
     assert data["role"] == "security"
     assert data["username"] == "security"
+    client.post(
+        "/api/v1/auth/logout",
+        json={"device_id": "test-suite-dev"},
+        headers={"Authorization": f"Bearer {data['access_token']}"},
+    )
 
 
 def test_login_invalid_password():
@@ -36,7 +54,7 @@ def test_get_current_user_me():
     # 1. Login
     login_res = client.post(
         "/api/v1/auth/login",
-        json={"username": "supervisor", "password": "12345"},
+        json={"username": "supervisor", "password": "12345", "device_id": "test-suite-dev"},
     )
     assert login_res.status_code == 200
     token = login_res.json()["access_token"]
@@ -50,6 +68,11 @@ def test_get_current_user_me():
     user_data = me_res.json()
     assert user_data["username"] == "supervisor"
     assert user_data["role"] == "supervisor"
+    client.post(
+        "/api/v1/auth/logout",
+        json={"device_id": "test-suite-dev"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
 
 def test_protected_route_without_token():
@@ -76,16 +99,21 @@ def test_protected_route_without_token():
 def test_login_with_official_mobile_number(phone, expected_role):
     response = client.post(
         "/api/v1/auth/login",
-        json={"username": phone, "password": "12345"},
+        json={"username": phone, "password": "12345", "device_id": "test-suite-dev"},
     )
     assert response.status_code == 200
     data = response.json()
     assert data["role"] == expected_role
     assert data["phone"] == phone
+    client.post(
+        "/api/v1/auth/logout",
+        json={"device_id": "test-suite-dev"},
+        headers={"Authorization": f"Bearer {data['access_token']}"},
+    )
 
 
-def test_multi_device_login_and_logout_counts():
-    # Log in same account from two distinct devices, verify deduplication + logout decrement
+def test_single_device_login_enforcement_and_logout_handoff():
+    # Log in account from device 1 -> succeeds
     res1 = client.post(
         "/api/v1/auth/login",
         json={"username": "1234567890", "password": "12345", "device_id": "test-dev-1"},
@@ -93,40 +121,45 @@ def test_multi_device_login_and_logout_counts():
     assert res1.status_code == 200
     token1 = res1.json()["access_token"]
 
+    # Re-login on the SAME device succeeds
     res1_dup = client.post(
         "/api/v1/auth/login",
         json={"username": "1234567890", "password": "12345", "device_id": "test-dev-1"},
     )
     assert res1_dup.status_code == 200
 
-    res2 = client.post(
+    # Attempt login on a DIFFERENT device while device 1 is active -> blocked (403)
+    res2_blocked = client.post(
         "/api/v1/auth/login",
         json={"username": "1234567890", "password": "12345", "device_id": "test-dev-2"},
     )
-    assert res2.status_code == 200
+    assert res2_blocked.status_code == 403
+    assert "another device" in res2_blocked.json()["detail"].lower()
 
-    counts_res = client.get("/api/v1/auth/device-counts", headers={"Authorization": f"Bearer {token1}"})
-    assert counts_res.status_code == 200
-    sec_entry = next((row for row in counts_res.json() if row["username"] == "security"), None)
-    assert sec_entry is not None
-    assert sec_entry["device_count"] >= 2
-
-    # Log out both test devices so count decrements accurately
+    # Log out device 1
     out1 = client.post(
         "/api/v1/auth/logout",
         json={"device_id": "test-dev-1"},
         headers={"Authorization": f"Bearer {token1}"},
     )
     assert out1.status_code == 200
+
+    # Token from logged-out device is now rejected
+    me_after_logout = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token1}"})
+    assert me_after_logout.status_code == 401
+
+    # Now device 2 can log in cleanly
+    res2_ok = client.post(
+        "/api/v1/auth/login",
+        json={"username": "1234567890", "password": "12345", "device_id": "test-dev-2"},
+    )
+    assert res2_ok.status_code == 200
+    token2 = res2_ok.json()["access_token"]
+
+    # Clean up session
     out2 = client.post(
         "/api/v1/auth/logout",
         json={"device_id": "test-dev-2"},
-        headers={"Authorization": f"Bearer {token1}"},
+        headers={"Authorization": f"Bearer {token2}"},
     )
     assert out2.status_code == 200
-
-    after_res = client.get("/api/v1/auth/device-counts", headers={"Authorization": f"Bearer {token1}"})
-    assert after_res.status_code == 200
-    sec_after = next((row for row in after_res.json() if row["username"] == "security"), None)
-    after_count = sec_after["device_count"] if sec_after else 0
-    assert after_count == sec_entry["device_count"] - 2

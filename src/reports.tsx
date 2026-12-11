@@ -17,6 +17,7 @@ import {
 import { API_BASE_URL } from "./apiConfig";
 import { getStoredSession } from "./authSession";
 import { useLanguage } from "./i18n";
+import { getPhotoDeviationClass } from "./photoTheme";
 import { parseBackendUtcDate } from "./timeUtils";
 import { VoiceCommentField } from "./voiceToText";
 
@@ -48,6 +49,7 @@ export interface SecurityReport {
   authorisation_details?: Record<string, any> | null;
   location_block: string;
   security_comments: string;
+  proof_photo?: string | null;
   reported_by_user_id?: number | null;
   reported_by_name: string;
   reported_by_username: string;
@@ -146,6 +148,7 @@ export function submitSecurityReport(payload: {
   register_number?: string;
   location_block?: string;
   comments?: string;
+  proof_photo?: string;
   notify_cso?: boolean;
   client_submission_id?: string;
 }): Promise<SecurityReport> {
@@ -163,6 +166,7 @@ export function submitDirectActionReport(payload: {
   location_block?: string;
   action_taken: string;
   notes?: string;
+  proof_photo?: string;
   client_submission_id?: string;
 }): Promise<SecurityReport> {
   return apiRequest<SecurityReport>("/api/v1/reports/action-report", {
@@ -653,7 +657,7 @@ export function ReportDetailModal({
   onReportUpdated,
 }: {
   report: SecurityReport;
-  role: "security" | "supervisor" | "cso";
+  role: "security" | "supervisor" | "cso" | "manager";
   onClose: () => void;
   onReportUpdated: (updated: SecurityReport) => void;
 }) {
@@ -675,8 +679,8 @@ export function ReportDetailModal({
   const isClosed = isRevoked || isActionTaken;
 
   const canSupervisorEscalate = role === "supervisor" && report.status === "PENDING REVIEW";
-  const canSupervisorRevoke = role === "supervisor" && (report.status === "PENDING REVIEW" || report.status === "ESCALATED TO CSO");
   const canCsoAct = role === "cso" && report.status === "ESCALATED TO CSO";
+  const canCsoRevoke = role === "cso" && (report.status === "PENDING REVIEW" || report.status === "ESCALATED TO CSO");
 
   const submitWorkflowAction = async () => {
     if (!actionMode || isSubmitting) return;
@@ -686,7 +690,7 @@ export function ReportDetailModal({
         actionMode === "revoke"
           ? tr("A mandatory revocation reason is required.", "ரத்து செய்வதற்கான காரணம் கட்டாயம்.")
           : actionMode === "action"
-          ? tr("Please enter what action has been taken.", "என்ன நடவடிக்கை எடுக்கப்பட்டது என்பதை உள்ளிடவும்.")
+          ? tr("Please enter the report details.", "அறிக்கை விவரங்களை உள்ளிடவும்.")
           : tr("Mandatory comments are required before submitting.", "சமர்ப்பிக்கும் முன் கருத்துகள் கட்டாயம்.")
       );
       return;
@@ -800,6 +804,29 @@ export function ReportDetailModal({
             </div>
           )}
 
+          {report.proof_photo && (
+            <div className="report-section-box">
+              <h4>{tr("Proof Photograph", "ஆதாரப் புகைப்படம்")}</h4>
+              <img
+                src={report.proof_photo}
+                alt="Proof"
+                className={getPhotoDeviationClass({
+                  isUnauthorized: report.classification === "UNAUTHORISED",
+                  accommodationType: report.authorisation_details?.residence_type,
+                  routeNumber: report.authorisation_details?.bus_route,
+                  transportationType: report.authorisation_details?.bus_route ? "College Bus" : undefined,
+                })}
+                style={{
+                  width: "120px",
+                  height: "120px",
+                  objectFit: "cover",
+                  borderRadius: "10px",
+                  marginTop: "6px",
+                }}
+              />
+            </div>
+          )}
+
           {report.maintenance_comments && (
             <div className="report-section-box report-box-blue">
               <h4>{tr("Maintenance Query / Comments", "பராமரிப்பு கேள்வி / கருத்துகள்")}</h4>
@@ -814,7 +841,7 @@ export function ReportDetailModal({
             <div className={`report-section-box ${report.status === "ACTION TAKEN" && !report.cso_comments ? "report-box-green" : "report-box-blue"}`}>
               <h4>
                 {report.status === "ACTION TAKEN" && !report.cso_comments
-                  ? tr("Supervisor Action Taken", "மேற்பார்வையாளர் எடுத்த நடவடிக்கை")
+                  ? tr("Supervisor Report", "மேற்பார்வையாளர் அறிக்கை")
                   : tr("Supervisor Escalation Comments", "மேற்பார்வையாளர் மேல்முறையீட்டு கருத்துகள்")}
               </h4>
               <p className="report-comment-text">{report.supervisor_comments}</p>
@@ -826,7 +853,7 @@ export function ReportDetailModal({
 
           {report.cso_comments && (
             <div className="report-section-box report-box-green">
-              <h4>{tr("CSO Final Action Comments", "CSO இறுதி நடவடிக்கை கருத்துகள்")}</h4>
+              <h4>{tr("CSO Final Report", "CSO இறுதி அறிக்கை")}</h4>
               <p className="report-comment-text">{report.cso_comments}</p>
               <small>
                 {report.cso_name} ({report.cso_id}) · {formatReportTimestamp(report.action_taken_at)}
@@ -887,7 +914,7 @@ export function ReportDetailModal({
                   {actionMode === "escalate"
                     ? tr("Supervisor Escalation Comments", "மேற்பார்வையாளர் மேல்முறையீட்டு கருத்துகள்")
                     : actionMode === "action"
-                    ? tr("What action has been taken?", "என்ன நடவடிக்கை எடுக்கப்பட்டது?")
+                    ? tr("Report", "அறிக்கை")
                     : tr("Why is this report / restriction being revoked?", "இந்த அறிக்கை / கட்டுப்பாடு ஏன் ரத்து செய்யப்படுகிறது?")}{" "}
                   *
                 </span>
@@ -903,7 +930,7 @@ export function ReportDetailModal({
                     actionMode === "revoke"
                       ? tr("Enter mandatory revocation reason (English or தமிழ்)...", "ரத்து செய்வதற்கான காரணத்தை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
                       : actionMode === "action"
-                      ? tr("Enter action taken (English or தமிழ் speech supported)...", "எடுத்த நடவடிக்கையை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம் பேசலாம்)...")
+                      ? tr("Enter report details (English or தமிழ் speech supported)...", "அறிக்கை விவரங்களை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம் பேசலாம்)...")
                       : tr("Enter mandatory comments (English or தமிழ்)...", "கருத்துகளை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
                   }
                 />
@@ -938,7 +965,7 @@ export function ReportDetailModal({
                     : actionMode === "escalate"
                     ? tr("Confirm Escalate to CSO", "CSO-வுக்கு மேல்முறையீட்டை உறுதி செய்")
                     : actionMode === "action"
-                    ? tr("Confirm Action Taken", "நடவடிக்கையை உறுதி செய்")
+                    ? tr("Confirm Report", "அறிக்கையை உறுதி செய்")
                     : tr("Confirm Revoke", "ரத்தை உறுதி செய்")}
                 </button>
               </div>
@@ -946,7 +973,7 @@ export function ReportDetailModal({
           )}
         </div>
 
-        {!actionMode && (canSupervisorEscalate || canSupervisorRevoke || canCsoAct) && (
+        {!actionMode && (canSupervisorEscalate || canCsoAct || canCsoRevoke) && (
           <div className="dialog-actions">
             {canSupervisorEscalate && (
               <button
@@ -961,7 +988,20 @@ export function ReportDetailModal({
                 {tr("ESCALATE TO CSO", "CSO-வுக்கு மேல்முறையீடு செய்")}
               </button>
             )}
-            {canSupervisorRevoke && (
+            {canCsoAct && (
+              <button
+                type="button"
+                className="btn btn-success"
+                onClick={() => {
+                  setActionMode("action");
+                  setActionText("");
+                  setActionError("");
+                }}
+              >
+                {tr("REPORT", "அறிக்கை")}
+              </button>
+            )}
+            {canCsoRevoke && (
               <button
                 type="button"
                 className="btn btn-report-red"
@@ -973,32 +1013,6 @@ export function ReportDetailModal({
               >
                 {tr("REVOKE", "ரத்து செய்")}
               </button>
-            )}
-            {canCsoAct && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-success"
-                  onClick={() => {
-                    setActionMode("action");
-                    setActionText("");
-                    setActionError("");
-                  }}
-                >
-                  {tr("ACTION TAKEN", "நடவடிக்கை எடு")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-report-red"
-                  onClick={() => {
-                    setActionMode("revoke");
-                    setActionText("");
-                    setActionError("");
-                  }}
-                >
-                  {tr("REVOKE", "ரத்து செய்")}
-                </button>
-              </>
             )}
           </div>
         )}
@@ -1118,7 +1132,7 @@ export function ActionReportModal({
     if (isSubmitting) return;
     const cleanedAction = actionTaken.trim();
     if (!cleanedAction) {
-      setSubmitError(tr("Please enter the action taken before submitting.", "சமர்ப்பிக்கும் முன் எடுத்த நடவடிக்கையை உள்ளிடவும்."));
+      setSubmitError(tr("Please enter the report details before submitting.", "சமர்ப்பிக்கும் முன் அறிக்கை விவரங்களை உள்ளிடவும்."));
       return;
     }
 
@@ -1210,7 +1224,7 @@ export function ActionReportModal({
                 <dd>{savedReport.location_block}</dd>
               </div>
               <div className="full-span">
-                <dt>{tr("Action Taken", "எடுத்த நடவடிக்கை")}</dt>
+                <dt>{tr("Report", "அறிக்கை")}</dt>
                 <dd>{savedReport.cso_comments || savedReport.supervisor_comments}</dd>
               </div>
             </dl>
@@ -1266,7 +1280,7 @@ export function ActionReportModal({
                 </label>
               </div>
               <label className="field">
-                <span>{tr("Action Taken", "எடுத்த நடவடிக்கை")} *</span>
+                <span>{tr("Report", "அறிக்கை")} *</span>
                 <VoiceCommentField
                   fieldId={`action-report-taken-${role}`}
                   rows={4}
@@ -1275,7 +1289,7 @@ export function ActionReportModal({
                     setActionTaken(val);
                     if (val.trim()) setSubmitError("");
                   }}
-                  placeholder={tr("Enter the action taken details...", "எடுத்த நடவடிக்கையின் விவரங்களை உள்ளிடவும்...")}
+                  placeholder={tr("Enter the report details...", "அறிக்கை விவரங்களை உள்ளிடவும்...")}
                   required
                 />
               </label>
