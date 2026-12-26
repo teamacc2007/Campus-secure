@@ -36,7 +36,7 @@ class AppBottomNav extends StatelessWidget {
       case 'security':
         return [
           const BottomNavItem(id: 'home', label: 'Overview', icon: Icons.shield_outlined),
-          const BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.qr_code_scanner),
+          const BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.center_focus_strong_outlined),
           BottomNavItem(
             id: 'alerts',
             label: 'Alerts',
@@ -55,7 +55,7 @@ class AppBottomNav extends StatelessWidget {
         return [
           const BottomNavItem(id: 'home', label: 'Overview', icon: Icons.shield_outlined),
           const BottomNavItem(id: 'assignments', label: 'Security', icon: Icons.people_outline),
-          const BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.qr_code_scanner),
+          const BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.center_focus_strong_outlined),
           const BottomNavItem(id: 'audit', label: 'Records', icon: Icons.receipt_long_outlined),
           BottomNavItem(
             id: 'alerts',

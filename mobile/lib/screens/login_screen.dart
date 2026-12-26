@@ -111,11 +111,12 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
           SafeArea(
-            child: Center(
+            child: Align(
+              alignment: isWide ? Alignment.center : Alignment.topCenter,
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(
                   horizontal: isWide ? 40 : 18,
-                  vertical: isWide ? 48 : 30,
+                  vertical: isWide ? 48 : 36,
                 ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: isWide ? 980 : 420),
@@ -148,12 +149,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _buildBrand({required bool isWide}) {
     final emblem = Container(
-      width: isWide ? 74 : 64,
-      height: isWide ? 74 : 64,
-      padding: const EdgeInsets.all(4),
+      width: isWide ? 74 : 68,
+      height: isWide ? 74 : 68,
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: const [
           BoxShadow(
             color: Color(0x5905142C),
@@ -179,7 +180,7 @@ class _LoginScreenState extends State<LoginScreen> {
             fontSize: 8.5,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.0,
-            color: Color(0xFF5CE3A6),
+            color: Color(0xFF34D399),
           ),
         ),
         const SizedBox(height: 3),
@@ -244,7 +245,7 @@ class _LoginScreenState extends State<LoginScreen> {
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
       decoration: BoxDecoration(
         color: const Color(0xF5FFFFFF),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xA6FFFFFF)),
         boxShadow: const [
           BoxShadow(
@@ -272,7 +273,7 @@ class _LoginScreenState extends State<LoginScreen> {
             style: TextStyle(
               color: AppColors.text,
               fontSize: 22,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 16),

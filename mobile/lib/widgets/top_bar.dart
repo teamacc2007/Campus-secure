@@ -60,21 +60,9 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                   )
                 else
                   Container(
-                    width: isBranded ? 44 : 38,
-                    height: isBranded ? 44 : 38,
-                    margin: const EdgeInsets.only(right: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(isBranded ? 12 : 10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF123466).withOpacity(0.08),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    padding: const EdgeInsets.all(2),
+                    width: isBranded ? 42 : 36,
+                    height: isBranded ? 42 : 36,
+                    margin: const EdgeInsets.only(right: 11),
                     child: Image.asset(
                       'assets/images/srm-trichy-emblem.png',
                       fit: BoxFit.contain,
@@ -89,14 +77,14 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                           children: [
                             Text(
                               AppStrings.tr('SRM GROUP OF INSTITUTIONS', 'எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம்'),
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: AppColors.navy,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
-                                letterSpacing: 0.3,
-                                height: 1.2,
+                                letterSpacing: 0.25,
+                                height: 1.15,
                               ),
                             ),
                             Text(

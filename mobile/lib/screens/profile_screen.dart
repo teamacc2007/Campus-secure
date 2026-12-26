@@ -116,8 +116,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           AppStrings.tr('TRICHY', 'திருச்சி'),
                           style: const TextStyle(
                             fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textMuted,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF059669),
                           ),
                         ),
                       ],
@@ -169,38 +169,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    AppStrings.translateRole(widget.role),
+                    widget.role == 'security'
+                        ? AppStrings.tr('Security', 'பாதுகாப்பு')
+                        : AppStrings.translateRole(widget.role),
                     style: const TextStyle(
-                      color: AppColors.blue,
+                      color: AppColors.textMuted,
                       fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   StatusBadge(
                     tone: StatusTone.green,
                     label: AppStrings.tr('Active session', 'செயலில் உள்ள அமர்வு'),
                   ),
-                  const SizedBox(height: 16),
-                  const Divider(color: AppColors.line),
-                  const SizedBox(height: 10),
-                  _infoRow(AppStrings.tr('Username', 'பயனர் பெயர்'), widget.username),
-                  if (!hideEmail && (widget.session?.email ?? '').trim().isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    _infoRow(AppStrings.tr('Mail ID', 'மின்னஞ்சல்'), widget.session!.email!),
-                  ],
-                  if (phone.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    _infoRow(AppStrings.tr('Phone Number', 'தொலைபேசி எண்'), phone),
-                  ],
-                  const SizedBox(height: 8),
-                  _infoRow(AppStrings.tr('Institution', 'நிறுவனம்'), inst),
-                  const SizedBox(height: 8),
-                  _infoRow(AppStrings.tr('Assigned Scope', 'ஒதுக்கப்பட்ட பகுதி'), scope),
                 ],
               ),
             ),
-            const SizedBox(height: 22),
+            if (phone.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: _infoRow(AppStrings.tr('Phone Number', 'தொலைபேசி எண்'), phone),
+              ),
+            ],
+            const SizedBox(height: 18),
 
             AppButton(
               text: _loggingOut

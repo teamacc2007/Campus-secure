@@ -316,8 +316,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: TopBar(
-        title: AppStrings.tr('Face Scan', 'முக ஸ்கேன்'),
-        subtitle: '$_activeLocation · ${AppStrings.tr('AI Verification', 'செயற்கை நுண்ணறிவு சரிபார்ப்பு')}',
+        title: AppStrings.tr('Face verification', 'முக சரிபார்ப்பு'),
+        subtitle: '$_activeLocation · ${widget.session?.institutionName.trim().isNotEmpty == true ? widget.session!.institutionName.trim() : kDefaultInstitution}',
         onBack: widget.onBack,
       ),
       body: Column(
@@ -433,7 +433,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       children: [
                         Text(
                           _cameraError ??
-                              AppStrings.tr('Position Face Within Frame', 'முகத்தை சட்டத்திற்குள் வைக்கவும்'),
+                              AppStrings.tr('Position face inside the frame', 'முகத்தை சட்டத்திற்குள் வைக்கவும்'),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: Colors.white,
@@ -445,8 +445,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                         const SizedBox(height: 3),
                         Text(
                           AppStrings.tr(
-                            'Ensure single clear face and good lighting',
-                            'தெளிவான ஒரு முகம் மற்றும் போதிய வெளிச்சம் இருப்பதை உறுதிசெய்யவும்',
+                            'Keep face centered · Hold steady',
+                            'முகத்தை நடுவில் வைத்து அசையாமல் இருக்கவும்',
                           ),
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: Color(0xFFB9C7D7), fontSize: 10),
@@ -471,18 +471,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                           enabled: _cameraReady && !isFrontCamera && !_isScanning,
                           onTap: _toggleTorch,
                         ),
-                        if (_cameras.length > 1) ...[
-                          const SizedBox(width: 8),
-                          _camControlPill(
-                            icon: Icons.cameraswitch_outlined,
-                            label: isFrontCamera
-                                ? AppStrings.tr('Back Cam', 'பின் கேமரா')
-                                : AppStrings.tr('Front Cam', 'முன் கேமரா'),
-                            active: false,
-                            enabled: !_isScanning,
-                            onTap: _switchCamera,
-                          ),
-                        ],
+                        const SizedBox(width: 8),
+                        _camControlPill(
+                          icon: Icons.cameraswitch_outlined,
+                          label: isFrontCamera
+                              ? AppStrings.tr('Back Cam', 'பின் கேமரா')
+                              : AppStrings.tr('Front Cam', 'முன் கேமரா'),
+                          active: false,
+                          enabled: !_isScanning && _cameras.length > 1,
+                          onTap: _switchCamera,
+                        ),
                       ],
                     ),
                   ),

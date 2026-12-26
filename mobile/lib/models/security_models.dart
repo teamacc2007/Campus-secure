@@ -620,10 +620,13 @@ class AccessAlertItem {
 
 String formatDisplayTimestamp(String? rawIso) {
   if (rawIso == null || rawIso.trim().isEmpty) return '—';
-  final cleaned = rawIso.trim();
-  final parsed = DateTime.tryParse(cleaned.contains('T') ? cleaned : cleaned.replaceAll(' ', 'T'));
-  if (parsed == null) return cleaned;
-  final local = parsed.isUtc ? parsed.toLocal() : parsed;
+  var cleaned = rawIso.trim();
+  if (!cleaned.contains('T')) cleaned = cleaned.replaceAll(' ', 'T');
+  final hasZone = RegExp(r'(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false).hasMatch(cleaned);
+  final isoForParse = hasZone ? cleaned : '${cleaned}Z';
+  final parsed = DateTime.tryParse(isoForParse);
+  if (parsed == null) return rawIso.trim();
+  final local = parsed.toLocal();
   final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   final h = local.hour % 12 == 0 ? 12 : local.hour % 12;
   final ampm = local.hour >= 12 ? 'PM' : 'AM';

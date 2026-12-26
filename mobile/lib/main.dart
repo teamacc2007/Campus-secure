@@ -513,7 +513,11 @@ class _MainNavigatorState extends State<MainNavigator> {
 
   @override
   Widget build(BuildContext context) {
-    final showNav = activeScreen != 'login' && _session != null && _isSupportedMobileRole;
+    final showNav = activeScreen != 'login' &&
+        activeScreen != 'profile' &&
+        activeScreen != 'alerts' &&
+        _session != null &&
+        _isSupportedMobileRole;
     final badgeCount = _currentRole == 'supervisor'
         ? _supervisorAlertCount
         : (_currentRole == 'security' ? _securityAlertCount : 0);

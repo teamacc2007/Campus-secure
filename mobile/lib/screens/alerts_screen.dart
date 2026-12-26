@@ -246,9 +246,20 @@ class _AlertsScreenState extends State<AlertsScreen> {
         title: AppStrings.tr('Security alerts', 'பாதுகாப்பு எச்சரிக்கைகள்'),
         subtitle: subtitle,
         onBack: widget.onBack,
-        action: IconButton(
-          icon: const Icon(Icons.refresh, color: AppColors.blue, size: 20),
+        action: TextButton(
           onPressed: _loadData,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            minimumSize: const Size(0, 32),
+          ),
+          child: Text(
+            AppStrings.tr('Mark read', 'படித்ததாகக் குறி'),
+            style: const TextStyle(
+              color: AppColors.blue,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
       ),
       body: Column(

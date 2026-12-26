@@ -72,126 +72,112 @@ class LevelOneHomeScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Profile header matching React ProfileHead
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Row(
-                children: [
-                  InkWell(
-                    key: const ValueKey('security_profile_avatar_btn'),
-                    onTap: () => onNavigate('profile'),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF2D72E6), Color(0xFF153C72)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
+            // Profile header matching React ProfileHead (flat on background)
+            Row(
+              children: [
+                InkWell(
+                  key: const ValueKey('security_profile_avatar_btn'),
+                  onTap: () => onNavigate('profile'),
+                  borderRadius: BorderRadius.circular(15),
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF2D72E6), Color(0xFF153C72)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        _initials(displayName),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _initials(displayName),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => onNavigate('profile'),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.text,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                            ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: InkWell(
+                    onTap: () => onNavigate('profile'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.text,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            height: 1.2,
                           ),
-                          const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              const Icon(Icons.location_on_outlined, size: 12, color: AppColors.textMuted),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  _getScopeText(),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            const Icon(Icons.location_on_outlined, size: 12, color: AppColors.textMuted),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: Text(
+                                _getScopeText(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
-                            ],
-                          ),
-                        ],
-                      ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Stack(
-                    clipBehavior: Clip.none,
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF3F6FA),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.line),
-                        ),
-                        child: IconButton(
-                          key: const ValueKey('security_header_alerts_btn'),
-                          padding: EdgeInsets.zero,
-                          tooltip: AppStrings.tr('Alerts', 'எச்சரிக்கைகள்'),
-                          icon: const Icon(Icons.notifications_none, color: AppColors.navy, size: 20),
-                          onPressed: () => onNavigate('alerts'),
-                        ),
+                      IconButton(
+                        key: const ValueKey('security_header_alerts_btn'),
+                        padding: EdgeInsets.zero,
+                        tooltip: AppStrings.tr('Alerts', 'எச்சரிக்கைகள்'),
+                        icon: const Icon(Icons.notifications_none_rounded, color: AppColors.text, size: 19),
+                        onPressed: () => onNavigate('alerts'),
                       ),
-                      if (alertCount > 0)
-                        Positioned(
-                          top: -4,
-                          right: -4,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: AppColors.red,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              alertCount > 99 ? '99+' : '$alertCount',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
+                      Positioned(
+                        top: 7,
+                        right: 8,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE23A46),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1.2),
                           ),
                         ),
+                      ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
             const SizedBox(height: 22),
 
@@ -236,7 +222,7 @@ class LevelOneHomeScreen extends StatelessWidget {
                         color: Colors.white.withOpacity(0.16),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: const Icon(Icons.qr_code_scanner, color: Colors.white, size: 28),
+                      child: const Icon(Icons.center_focus_strong_outlined, color: Colors.white, size: 28),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
