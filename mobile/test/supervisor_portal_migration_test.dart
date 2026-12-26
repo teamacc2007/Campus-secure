@@ -192,6 +192,7 @@ void main() {
       isAuthorized: true,
       verificationRequired: false,
       similarityPct: 93,
+      message: 'Matched Vikram R (93%)',
       capturedImageDataUrl: '',
       matchedPerson: MatchedIdentity(
         personType: 'student',
@@ -248,6 +249,7 @@ void main() {
       find.byType(TextField).last,
       'Issued warning at block entrance',
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('action_report_confirm_btn')));
     await tester.tap(find.byKey(const ValueKey('action_report_confirm_btn')));
     await tester.pumpAndSettle();
 
@@ -393,12 +395,24 @@ void main() {
     // 1. Test Report Maintenance & Escalate buttons
     await tester.tap(find.text('Student Misbehave (22CS001)'));
     await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('report_escalate_btn')),
+      find.byType(ListView).last,
+      const Offset(0, -150),
+    );
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('report_maintenance_btn')), findsOneWidget);
     expect(find.byKey(const ValueKey('report_escalate_btn')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('report_escalate_btn')));
     await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('report_action_submit_btn')),
+      find.byType(ListView).last,
+      const Offset(0, -150),
+    );
     await tester.enterText(find.byType(TextField).last, 'Escalated to CSO for review');
+    await tester.ensureVisible(find.byKey(const ValueKey('report_action_submit_btn')));
     await tester.tap(find.byKey(const ValueKey('report_action_submit_btn')));
     await tester.pumpAndSettle();
     expect(escalatedReportId, 'RPT-SUP-20');
@@ -410,16 +424,25 @@ void main() {
     // 2. Test Unauthorized Alert Verification dialog
     await tester.tap(find.text('External Visitor'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('supervisor_alert_unauthorized_btn')));
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('supervisor_alert_unauthorized_btn')),
+      find.byType(ListView).last,
+      const Offset(0, -150),
+    );
     await tester.tap(find.byKey(const ValueKey('supervisor_alert_unauthorized_btn')));
     await tester.pumpAndSettle();
 
     expect(find.text('Mark as unauthorized?'), findsOneWidget);
     final fields = find.byType(TextField);
+    await tester.ensureVisible(fields.at(0));
     await tester.enterText(fields.at(0), 'Ramesh V');
+    await tester.ensureVisible(fields.at(1));
     await tester.enterText(fields.at(1), '12 Anna Nagar, Trichy');
+    await tester.ensureVisible(fields.at(2));
     await tester.enterText(fields.at(2), '9876543210');
+    await tester.ensureVisible(fields.at(3));
     await tester.enterText(fields.at(3), 'Visitor inquiry');
+    await tester.ensureVisible(fields.at(4));
     await tester.enterText(fields.at(4), 'Escorted out of campus');
 
     await tester.ensureVisible(find.byKey(const ValueKey('verify_unauth_confirm_btn')));

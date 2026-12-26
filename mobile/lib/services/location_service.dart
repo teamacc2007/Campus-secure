@@ -5,6 +5,7 @@ import 'auth_session_service.dart';
 
 const List<String> kDefaultCampusLocations = [
   'Main Gate',
+  'Main Campus',
   'Main Block',
   'Medical College',
   'Hospital',

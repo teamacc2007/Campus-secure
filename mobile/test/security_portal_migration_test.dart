@@ -162,13 +162,14 @@ void main() {
   testWidgets('IdentityResultScreen hydrates student and submits Misbehave report',
       (WidgetTester tester) async {
     Map<String, dynamic>? submittedPayload;
-    final outcome = FaceVerificationOutcome(
+    final outcome = const FaceVerificationOutcome(
       isUnusableCapture: false,
       isAuthorized: true,
       verificationRequired: false,
       similarityPct: 92,
+      message: 'Matched Ananya S (92%)',
       capturedImageDataUrl: '',
-      matchedPerson: const MatchedIdentity(
+      matchedPerson: MatchedIdentity(
         personType: 'student',
         identifier: '22IT001',
         name: 'Ananya S',
@@ -227,6 +228,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Confirm Misbehave Report'), findsOneWidget);
+    await tester.ensureVisible(find.text('Confirm'));
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
 
@@ -245,6 +247,7 @@ void main() {
       isAuthorized: false,
       verificationRequired: true,
       similarityPct: 78,
+      message: 'Verification required for Karthik M (78%)',
       capturedImageDataUrl: '',
       matchedPerson: MatchedIdentity(
         personType: 'student',
@@ -309,6 +312,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Confirm Unauthorized'), findsOneWidget);
+    await tester.ensureVisible(find.text('Confirm'));
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
 
@@ -397,6 +401,7 @@ void main() {
     expect(find.text('Unknown Person'), findsNothing);
     expect(find.text('Gate Intruder'), findsNothing);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('alerts_filter_unauthorised')));
     await tester.tap(find.byKey(const ValueKey('alerts_filter_unauthorised')));
     await tester.pumpAndSettle();
     expect(find.text('Student One (22IT001)'), findsNothing);

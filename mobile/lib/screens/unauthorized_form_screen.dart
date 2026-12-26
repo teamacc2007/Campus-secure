@@ -69,6 +69,15 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
   @override
   void initState() {
     super.initState();
+    final initialLoc = LocationService.instance.resolveDefaultCampusLocation(
+      widget.session,
+      role: widget.role,
+    );
+    _locations = <String>{
+      initialLoc,
+      ...kDefaultCampusLocations,
+    }.toList();
+    _selectedLocation = initialLoc;
     _initLocation();
   }
 
@@ -373,7 +382,9 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
                   ),
                   const SizedBox(height: 5),
                   DropdownButtonFormField<String>(
-                    value: _selectedLocation,
+                    value: _locations.contains(_selectedLocation)
+                        ? _selectedLocation
+                        : _locations.first,
                     isExpanded: true,
                     style: const TextStyle(fontSize: 12, color: AppColors.text),
                     decoration: InputDecoration(
@@ -387,7 +398,10 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
                         .map(
                           (loc) => DropdownMenuItem(
                             value: loc,
-                            child: Text(loc, overflow: TextOverflow.ellipsis),
+                            child: Text(
+                              AppStrings.translateGate(loc),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         )
                         .toList(),
