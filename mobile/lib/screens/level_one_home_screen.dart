@@ -143,38 +143,42 @@ class LevelOneHomeScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.line),
-                  ),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      IconButton(
-                        key: const ValueKey('security_header_alerts_btn'),
-                        padding: EdgeInsets.zero,
-                        tooltip: AppStrings.tr('Alerts', 'எச்சரிக்கைகள்'),
-                        icon: const Icon(Icons.notifications_none_rounded, color: AppColors.text, size: 19),
-                        onPressed: () => onNavigate('alerts'),
-                      ),
-                      Positioned(
-                        top: 7,
-                        right: 8,
-                        child: Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE23A46),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 1.2),
+                InkWell(
+                  key: const ValueKey('security_header_alerts_btn'),
+                  onTap: () => onNavigate('alerts'),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Stack(
+                      children: [
+                        const Center(
+                          child: Icon(
+                            Icons.notifications_none_rounded,
+                            color: AppColors.text,
+                            size: 20,
                           ),
                         ),
-                      ),
-                    ],
+                        Positioned(
+                          top: 7,
+                          right: 8,
+                          child: Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE23A46),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 1.2),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
