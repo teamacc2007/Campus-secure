@@ -5,19 +5,19 @@ import 'package:campus_secure/main.dart';
 import 'package:campus_secure/services/api_service.dart';
 
 void main() {
-  testWidgets('CampusSecureApp renders login portal and role selection', (WidgetTester tester) async {
+  testWidgets('CampusSecureApp renders login portal and mobile portal selector', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const CampusSecureApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Select Role Portal'), findsOneWidget);
-    expect(find.text('Sign In to Portal'), findsOneWidget);
-    expect(find.text('security'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Security Portal'), findsOneWidget);
+    expect(find.text('Campus Supervisor'), findsOneWidget);
+    expect(find.text('Sign in securely'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Institute Manager'));
-    await tester.tap(find.text('Institute Manager'));
+    await tester.tap(find.text('Campus Supervisor'));
     await tester.pump();
-    expect(find.text('manager'), findsOneWidget);
+    expect(find.text('Supervisor ID or 10-digit mobile'), findsOneWidget);
   });
 
   test('ApiService defaults to live HTTPS backend and clears stale URLs', () async {

@@ -53,6 +53,14 @@ class AppStrings {
         return 'அங்கீகரிக்கப்பட்டது';
       case 'Pending Verification':
         return 'சரிபார்ப்பு நிலுவையில்';
+      case 'PENDING REVIEW':
+        return 'மதிப்பாய்வு நிலுவையில்';
+      case 'ESCALATED TO CSO':
+        return 'CSO-க்கு மேல்முறையீடு செய்யப்பட்டது';
+      case 'ACTION TAKEN':
+        return 'நடவடிக்கை எடுக்கப்பட்டது';
+      case 'REVOKED':
+        return 'ரத்து செய்யப்பட்டது';
       case 'Unauthorised':
         return 'அனுமதியற்றது';
       case 'Revoked':
@@ -65,6 +73,8 @@ class AppStrings {
   static String translateGate(String gate) {
     if (!_isTamil) return gate;
     switch (gate) {
+      case 'Main Gate':
+        return 'முதன்மை வாயில்';
       case 'Gate 1 Main Entrance':
         return 'வாயில் 1 முதன்மை நுழைவு';
       case 'Gate 2 Hospital Entrance':
@@ -73,6 +83,10 @@ class AppStrings {
         return 'வடக்கு விடுதி வாயில்';
       case 'Library & Admin Gate':
         return 'நூலகம் & நிர்வாக வாயில்';
+      case 'Bharathi Hostel':
+        return 'பாரதி விடுதி';
+      case 'Main Campus':
+        return 'முதன்மை வளாகம்';
       default:
         return gate;
     }
@@ -85,7 +99,9 @@ class AppStrings {
         case 'home':
           return 'முகப்பு';
         case 'scan':
-          return 'அடையாளம்';
+          return 'ஸ்கேன்';
+        case 'alerts':
+          return 'எச்சரிக்கைகள்';
         case 'logs':
           return 'பதிவுகள்';
         case 'profile':
@@ -94,11 +110,15 @@ class AppStrings {
     } else if (role == 'supervisor') {
       switch (id) {
         case 'home':
-          return 'மேற்பார்வை';
+          return 'முகப்பு';
         case 'assignments':
-          return 'காவலர்கள்';
+          return 'பாதுகாப்பு';
+        case 'scan':
+          return 'ஸ்கேன்';
         case 'audit':
-          return 'தணிக்கை';
+          return 'பதிவுகள்';
+        case 'alerts':
+          return 'எச்சரிக்கைகள்';
         case 'profile':
           return 'சுயவிவரம்';
       }
@@ -110,7 +130,8 @@ class AppStrings {
     if (!_isTamil) return residence;
     switch (residence) {
       case 'Hostel':
-        return 'விடுதி';
+      case 'Hosteller':
+        return 'விடுதி மாணவர்';
       case 'Day Scholar':
         return 'பகல் மாணவர்';
       default:

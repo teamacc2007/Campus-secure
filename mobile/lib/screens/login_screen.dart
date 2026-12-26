@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
 import '../services/api_service.dart';
+import '../services/auth_session_service.dart';
 import '../widgets/app_button.dart';
 
 class LoginScreen extends StatefulWidget {
-  final Function(String role, String username, String fullName) onLoginSuccess;
+  final ValueChanged<UserSession> onLoginSuccess;
   final VoidCallback onForgotPassword;
+  final String? noticeMessage;
 
   const LoginScreen({
     Key? key,
     required this.onLoginSuccess,
     required this.onForgotPassword,
+    this.noticeMessage,
   }) : super(key: key);
 
   @override
@@ -18,41 +21,34 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  String selectedRole = 'security';
-  final _usernameController = TextEditingController(text: 'security');
-  final _passwordController = TextEditingController(text: '12345');
+  String _selectedPortalHint = 'security';
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
   bool _obscurePassword = true;
 
-  final List<Map<String, dynamic>> roles = [
-    {'id': 'security', 'title': 'Security Guard', 'desc': 'Entry/Exit Scan', 'icon': Icons.shield_outlined},
-    {'id': 'supervisor', 'title': 'Campus Supervisor', 'desc': 'Guard Oversight', 'icon': Icons.analytics_outlined},
-    {'id': 'warden', 'title': 'Hostel Warden', 'desc': 'Student Housing', 'icon': Icons.domain},
-    {'id': 'access', 'title': 'Access Supervisor', 'desc': 'Visitor Passes', 'icon': Icons.confirmation_number_outlined},
-    {'id': 'staff', 'title': 'Faculty / Staff', 'desc': 'Department ID', 'icon': Icons.badge_outlined},
-    {'id': 'students', 'title': 'Student Affairs', 'desc': 'Verification Logs', 'icon': Icons.people_outline},
-    {'id': 'welfare', 'title': 'Student Welfare', 'desc': 'Block Movement', 'icon': Icons.volunteer_activism_outlined},
-    {'id': 'admin', 'title': 'Administrator', 'desc': 'System Setup', 'icon': Icons.manage_accounts_outlined},
-    {'id': 'cso', 'title': 'Chief Security Off.', 'desc': 'Institution Security', 'icon': Icons.security_outlined},
-    {'id': 'manager', 'title': 'Institute Manager', 'desc': 'Campus Directory', 'icon': Icons.apartment_outlined},
+  static const List<Map<String, dynamic>> _mobilePortals = [
+    {
+      'id': 'security',
+      'title': 'Security Portal',
+      'desc': 'Gate scan & incident log',
+      'icon': Icons.shield_outlined,
+    },
+    {
+      'id': 'supervisor',
+      'title': 'Campus Supervisor',
+      'desc': 'Alerts & guard oversight',
+      'icon': Icons.analytics_outlined,
+    },
   ];
-
-  void _selectRole(String roleId) {
-    setState(() {
-      selectedRole = roleId;
-      _usernameController.text = roleId;
-      _passwordController.text = '12345';
-      _errorMessage = null;
-    });
-  }
 
   Future<void> _handleLogin() async {
     if (_isLoading) return;
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
     if (username.isEmpty) {
-      setState(() => _errorMessage = 'Please enter a username or 10-digit mobile number.');
+      setState(() => _errorMessage = 'Please enter your Employee ID, username, or mobile number.');
       return;
     }
     if (password.isEmpty) {
@@ -67,12 +63,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final res = await ApiService.login(username, password);
+      final session = UserSession.fromLoginResponse(res);
+      await AuthSessionService.instance.saveSession(session);
       if (!mounted) return;
-      widget.onLoginSuccess(
-        res['role'] ?? selectedRole,
-        res['username'] ?? username,
-        res['full_name'] ?? 'Authorized User',
-      );
+      widget.onLoginSuccess(session);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -80,9 +74,7 @@ class _LoginScreenState extends State<LoginScreen> {
       });
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
@@ -96,6 +88,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final activeNotice = (_errorMessage != null && _errorMessage!.trim().isNotEmpty)
+        ? _errorMessage
+        : widget.noticeMessage;
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -112,7 +108,6 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // College Header Branding
                 Row(
                   children: [
                     Container(
@@ -139,12 +134,12 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(width: 14),
-                    Expanded(
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
+                        children: [
                           Text(
-                            'CAMPUS SECURE PORTAL',
+                            'OFFICIAL INSTITUTION PORTAL',
                             style: TextStyle(
                               color: Color(0xFF5CE3A6),
                               fontSize: 8.5,
@@ -154,7 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           SizedBox(height: 2),
                           Text(
-                            'SRM GROUP OF INSTITUTION',
+                            'SRM GROUP OF INSTITUTIONS',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 15,
@@ -163,12 +158,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           Text(
-                            'TRICHY',
+                            'TRICHY · Campus Secure',
                             style: TextStyle(
                               color: Color(0xFFD0E2FC),
-                              fontSize: 9,
+                              fontSize: 9.5,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
+                              letterSpacing: 0.4,
                             ),
                           ),
                         ],
@@ -178,7 +173,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Login Card
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -196,126 +190,118 @@ class _LoginScreenState extends State<LoginScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Select Role Portal',
+                        'OFFICIAL ACCESS',
                         style: TextStyle(
-                          color: AppColors.text,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                          color: AppColors.blue,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
                         ),
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Choose an authorized campus role to log in',
+                        'Sign in',
+                        style: TextStyle(
+                          color: AppColors.text,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Mobile application for Security Personnel and Campus Supervisors',
                         style: TextStyle(
                           color: AppColors.textMuted,
-                          fontSize: 11,
+                          fontSize: 11.5,
                         ),
                       ),
                       const SizedBox(height: 14),
 
-                      // Role Grid (2 columns)
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 8,
-                          mainAxisSpacing: 8,
-                          childAspectRatio: 1.6,
-                        ),
-                        itemCount: roles.length,
-                        itemBuilder: (context, index) {
-                          final r = roles[index];
-                          final isSelected = selectedRole == r['id'];
-                          return InkWell(
-                            onTap: () => _selectRole(r['id']),
-                            borderRadius: BorderRadius.circular(14),
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: isSelected ? const Color(0xFFF0F6FF) : Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: isSelected ? const Color(0xFF7DA8EE) : AppColors.line,
-                                  width: isSelected ? 1.5 : 1.0,
-                                ),
+                      Row(
+                        children: _mobilePortals.map((portal) {
+                          final isSelected = _selectedPortalHint == portal['id'];
+                          return Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                right: portal['id'] == 'security' ? 5 : 0,
+                                left: portal['id'] == 'supervisor' ? 5 : 0,
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              child: InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _selectedPortalHint = portal['id'] as String;
+                                    _errorMessage = null;
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(14),
+                                child: Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: isSelected ? const Color(0xFFF0F6FF) : Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: isSelected ? const Color(0xFF7DA8EE) : AppColors.line,
+                                      width: isSelected ? 1.5 : 1.0,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Container(
-                                        width: 28,
-                                        height: 28,
-                                        decoration: BoxDecoration(
-                                          color: isSelected ? AppColors.blue : AppColors.blueLight,
-                                          borderRadius: BorderRadius.circular(8),
-                                        ),
-                                        child: Icon(
-                                          r['icon'],
-                                          size: 16,
-                                          color: isSelected ? Colors.white : AppColors.blue,
+                                      Icon(
+                                        portal['icon'] as IconData,
+                                        size: 18,
+                                        color: isSelected ? AppColors.blue : AppColors.textMuted,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        portal['title'] as String,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.text,
                                         ),
                                       ),
-                                      if (isSelected)
-                                        Container(
-                                          width: 16,
-                                          height: 16,
-                                          decoration: const BoxDecoration(
-                                            color: AppColors.blue,
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(Icons.check, size: 11, color: Colors.white),
+                                      Text(
+                                        portal['desc'] as String,
+                                        style: const TextStyle(
+                                          fontSize: 9.5,
+                                          color: AppColors.textMuted,
                                         ),
+                                      ),
                                     ],
                                   ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    r['title'],
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppColors.text,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    r['desc'],
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppColors.textMuted,
-                                      fontSize: 9,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           );
-                        },
+                        }).toList(),
                       ),
                       const SizedBox(height: 16),
 
-                      // Form Fields
                       const Text(
-                        'Username or Mobile Number',
+                        'Employee ID / Mobile Number',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
                       ),
                       const SizedBox(height: 5),
                       TextField(
+                        key: const ValueKey('login_username_input'),
                         controller: _usernameController,
                         textInputAction: TextInputAction.next,
                         style: const TextStyle(fontSize: 13),
                         decoration: InputDecoration(
-                          hintText: 'Role ID (e.g. security) or 10-digit mobile',
+                          hintText: _selectedPortalHint == 'supervisor'
+                              ? 'Supervisor ID or 10-digit mobile'
+                              : 'Security ID or 10-digit mobile',
                           hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFFDBE2EB))),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFF6D9AE8), width: 1.5)),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(11),
+                            borderSide: const BorderSide(color: Color(0xFFDBE2EB)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(11),
+                            borderSide: const BorderSide(color: Color(0xFF6D9AE8), width: 1.5),
+                          ),
                           filled: true,
                           fillColor: const Color(0xFFFBFCFE),
                         ),
@@ -328,58 +314,83 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 5),
                       TextField(
+                        key: const ValueKey('login_password_input'),
                         controller: _passwordController,
                         obscureText: _obscurePassword,
                         textInputAction: TextInputAction.done,
                         onSubmitted: (_) => _handleLogin(),
                         style: const TextStyle(fontSize: 13),
                         decoration: InputDecoration(
+                          hintText: 'Enter password',
+                          hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFFDBE2EB))),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFF6D9AE8), width: 1.5)),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(11),
+                            borderSide: const BorderSide(color: Color(0xFFDBE2EB)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(11),
+                            borderSide: const BorderSide(color: Color(0xFF6D9AE8), width: 1.5),
+                          ),
                           filled: true,
                           fillColor: const Color(0xFFFBFCFE),
                           suffixIcon: IconButton(
-                            icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, size: 18, color: const Color(0xFF728198)),
+                            icon: Icon(
+                              _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                              size: 18,
+                              color: const Color(0xFF728198),
+                            ),
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
 
-                      // Error message if any
-                      if (_errorMessage != null) ...[
+                      if (activeNotice != null && activeNotice.trim().isNotEmpty) ...[
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
                             color: AppColors.redBg,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFF0C7CA)),
                           ),
-                          child: Text(
-                            _errorMessage!,
-                            style: const TextStyle(color: AppColors.redText, fontSize: 11, fontWeight: FontWeight.w600),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.warning_amber_rounded, color: AppColors.redText, size: 16),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  activeNotice,
+                                  style: const TextStyle(
+                                    color: AppColors.redText,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                       ],
 
-                      // Sign In Button
                       AppButton(
-                        text: 'Sign In to Portal',
+                        key: const ValueKey('login_submit_btn'),
+                        text: 'Sign in securely',
                         onPressed: _handleLogin,
                         isLoading: _isLoading,
                         icon: const Icon(Icons.lock_outline, size: 16, color: Colors.white),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
 
                       Center(
                         child: TextButton(
                           onPressed: widget.onForgotPassword,
                           child: const Text(
-                            'Forgot credentials? Contact Administrator',
+                            'Forgot password? Contact Administrator',
                             style: TextStyle(
                               color: AppColors.blue,
-                              fontSize: 11,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),

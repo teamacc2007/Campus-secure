@@ -9,7 +9,7 @@ class BottomNavItem {
   final IconData icon;
   final int badgeCount;
 
-  BottomNavItem({
+  const BottomNavItem({
     required this.id,
     required this.label,
     required this.icon,
@@ -21,25 +21,31 @@ class AppBottomNav extends StatelessWidget {
   final String role;
   final String activeScreen;
   final Function(String) onSelect;
+  final int alertCount;
 
   const AppBottomNav({
     Key? key,
     required this.role,
     required this.activeScreen,
     required this.onSelect,
+    this.alertCount = 0,
   }) : super(key: key);
 
   List<BottomNavItem> _getMenuItems() {
     switch (role) {
       case 'security':
         return [
-          BottomNavItem(id: 'home', label: 'Home', icon: Icons.shield_outlined),
-          BottomNavItem(id: 'scan', label: 'Scan ID', icon: Icons.qr_code_scanner),
-          BottomNavItem(id: 'logs', label: 'Entry Logs', icon: Icons.access_time),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
+          const BottomNavItem(id: 'home', label: 'Overview', icon: Icons.shield_outlined),
+          const BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.qr_code_scanner),
+          BottomNavItem(
+            id: 'alerts',
+            label: 'Alerts',
+            icon: Icons.notifications_none,
+            badgeCount: alertCount,
+          ),
         ];
       case 'staff':
-        return [
+        return const [
           BottomNavItem(id: 'home', label: 'Faculty', icon: Icons.badge_outlined),
           BottomNavItem(id: 'scan', label: 'Verify', icon: Icons.qr_code_scanner),
           BottomNavItem(id: 'logs', label: 'Activity', icon: Icons.history),
@@ -47,43 +53,28 @@ class AppBottomNav extends StatelessWidget {
         ];
       case 'supervisor':
         return [
-          BottomNavItem(id: 'home', label: 'Overview', icon: Icons.analytics_outlined),
-          BottomNavItem(id: 'assignments', label: 'Guards', icon: Icons.people_outline),
-          BottomNavItem(id: 'audit', label: 'Audit', icon: Icons.verified_user_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
+          const BottomNavItem(id: 'home', label: 'Overview', icon: Icons.shield_outlined),
+          const BottomNavItem(id: 'assignments', label: 'Security', icon: Icons.people_outline),
+          const BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.qr_code_scanner),
+          const BottomNavItem(id: 'audit', label: 'Records', icon: Icons.receipt_long_outlined),
+          BottomNavItem(
+            id: 'alerts',
+            label: 'Alerts',
+            icon: Icons.notifications_none,
+            badgeCount: alertCount,
+          ),
         ];
       case 'access':
       case 'access-supervisor':
-        return [
+        return const [
           BottomNavItem(id: 'visitor-pass', label: 'Passes', icon: Icons.confirmation_number_outlined),
           BottomNavItem(id: 'pass-records', label: 'Records', icon: Icons.receipt_long_outlined),
           BottomNavItem(id: 'access-notifications', label: 'Alerts', icon: Icons.notifications_none),
           BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
         ];
-      case 'admin':
-        return [
-          BottomNavItem(id: 'home', label: 'Admin', icon: Icons.shield_outlined),
-          BottomNavItem(id: 'users', label: 'Users', icon: Icons.manage_accounts_outlined),
-          BottomNavItem(id: 'campus-entries', label: 'Entries', icon: Icons.meeting_room_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
-      case 'cso':
-        return [
-          BottomNavItem(id: 'home', label: 'Oversight', icon: Icons.security_outlined),
-          BottomNavItem(id: 'campus-entries', label: 'Entries', icon: Icons.meeting_room_outlined),
-          BottomNavItem(id: 'login-logs', label: 'Worklog', icon: Icons.event_note_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
-      case 'manager':
-        return [
-          BottomNavItem(id: 'home', label: 'Campus', icon: Icons.domain),
-          BottomNavItem(id: 'institution-users', label: 'Directory', icon: Icons.people_outline),
-          BottomNavItem(id: 'campus-entries', label: 'Entries', icon: Icons.meeting_room_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
       default:
-        return [
-          BottomNavItem(id: 'home', label: 'Home', icon: Icons.home_outlined),
+        return const [
+          BottomNavItem(id: 'home', label: 'Overview', icon: Icons.home_outlined),
           BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
         ];
     }
@@ -119,7 +110,32 @@ class AppBottomNav extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(item.icon, size: 22, color: color),
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(item.icon, size: 22, color: color),
+                              if (item.badgeCount > 0)
+                                Positioned(
+                                  top: -5,
+                                  right: -10,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.red,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             label,
