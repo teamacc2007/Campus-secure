@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'api_service.dart';
@@ -80,6 +81,7 @@ class LocationService {
   }
 
   Future<bool> ensureLocationPermission() async {
+    if (kIsWeb) return true;
     try {
       var status = await Permission.locationWhenInUse.status;
       if (!status.isGranted) {

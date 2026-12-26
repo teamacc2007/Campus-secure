@@ -251,8 +251,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     try {
       final picked = await _picker.pickImage(
         source: source,
-        preferredCameraDevice:
-            source == ImageSource.camera ? CameraDevice.front : CameraDevice.rear,
+        preferredCameraDevice: CameraDevice.rear,
         maxWidth: 1024,
         maxHeight: 1024,
         imageQuality: 90,

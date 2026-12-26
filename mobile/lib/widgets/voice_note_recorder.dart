@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -54,8 +55,13 @@ class _VoiceNoteRecorderState extends State<VoiceNoteRecorder> {
 
     try {
       final recorder = _ensureRecorder();
-      final permStatus = await Permission.microphone.request();
-      final hasPerm = permStatus.isGranted || await recorder.hasPermission();
+      bool hasPerm = true;
+      if (!kIsWeb) {
+        final permStatus = await Permission.microphone.request();
+        hasPerm = permStatus.isGranted || await recorder.hasPermission();
+      } else {
+        hasPerm = await recorder.hasPermission();
+      }
       if (!hasPerm) {
         if (!mounted) return;
         setState(() {

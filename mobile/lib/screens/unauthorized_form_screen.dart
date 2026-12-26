@@ -300,60 +300,62 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    AppStrings.tr('Full Name', 'முழுப் பெயர்'),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF45546B),
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  VoiceCommentField(
-                    fieldId: 'unauthorized_fullname_${widget.role}',
-                    controller: _nameController,
-                    maxLines: 1,
-                    hintText: AppStrings.tr('Enter name if available', 'பெயர் தெரிந்தால் உள்ளிடவும்'),
-                  ),
-                  const SizedBox(height: 12),
-
-                  Text(
-                    AppStrings.tr('Phone Number', 'தொலைபேசி எண்'),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF45546B),
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  TextField(
-                    key: const ValueKey('unauthorized_phone_input'),
-                    controller: _phoneController,
-                    keyboardType: TextInputType.phone,
-                    onChanged: (_) {
-                      if (_phoneError != null) {
-                        setState(() => _phoneError = null);
-                      }
-                    },
-                    style: const TextStyle(fontSize: 12),
-                    decoration: InputDecoration(
-                      hintText: AppStrings.tr('Enter phone number', 'தொலைபேசி எண்ணை உள்ளிடவும்'),
-                      hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(11),
-                        borderSide: const BorderSide(color: AppColors.line),
+                  if (widget.role != 'security') ...[
+                    Text(
+                      AppStrings.tr('Full Name', 'முழுப் பெயர்'),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF45546B),
                       ),
                     ),
-                  ),
-                  if (_phoneError != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      _phoneError!,
-                      style: const TextStyle(color: AppColors.redText, fontSize: 11),
+                    const SizedBox(height: 5),
+                    VoiceCommentField(
+                      fieldId: 'unauthorized_fullname_${widget.role}',
+                      controller: _nameController,
+                      maxLines: 1,
+                      hintText: AppStrings.tr('Enter name if available', 'பெயர் தெரிந்தால் உள்ளிடவும்'),
                     ),
+                    const SizedBox(height: 12),
+
+                    Text(
+                      AppStrings.tr('Phone Number', 'தொலைபேசி எண்'),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF45546B),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    TextField(
+                      key: const ValueKey('unauthorized_phone_input'),
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      onChanged: (_) {
+                        if (_phoneError != null) {
+                          setState(() => _phoneError = null);
+                        }
+                      },
+                      style: const TextStyle(fontSize: 12),
+                      decoration: InputDecoration(
+                        hintText: AppStrings.tr('Enter phone number', 'தொலைபேசி எண்ணை உள்ளிடவும்'),
+                        hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(11),
+                          borderSide: const BorderSide(color: AppColors.line),
+                        ),
+                      ),
+                    ),
+                    if (_phoneError != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _phoneError!,
+                        style: const TextStyle(color: AppColors.redText, fontSize: 11),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
                   ],
-                  const SizedBox(height: 12),
 
                   Text(
                     AppStrings.tr('Purpose of Visit', 'வருகைக்கான நோக்கம்'),

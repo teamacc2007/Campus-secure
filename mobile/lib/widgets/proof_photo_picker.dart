@@ -37,6 +37,7 @@ class _ProofPhotoPickerState extends State<ProofPhotoPicker> {
     try {
       final picked = await _picker.pickImage(
         source: source,
+        preferredCameraDevice: CameraDevice.rear,
         maxWidth: 1280,
         maxHeight: 1280,
         imageQuality: 85,
