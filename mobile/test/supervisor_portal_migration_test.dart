@@ -445,8 +445,11 @@ void main() {
     await tester.ensureVisible(fields.at(4));
     await tester.enterText(fields.at(4), 'Escorted out of campus');
 
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+
     final confirmBtn = find.byKey(const ValueKey('verify_unauth_confirm_btn'));
-    await tester.ensureVisible(confirmBtn);
+    await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -1000));
     await tester.pumpAndSettle();
     await tester.tap(confirmBtn);
     await tester.pumpAndSettle();
