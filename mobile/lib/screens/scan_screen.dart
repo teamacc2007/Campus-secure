@@ -314,6 +314,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         _cameras[_selectedCameraIndex].lensDirection == CameraLensDirection.front;
 
     return Scaffold(
+      backgroundColor: AppColors.surface,
       appBar: TopBar(
         title: AppStrings.tr('Face Scan', 'முக ஸ்கேன்'),
         subtitle: '$_activeLocation · ${AppStrings.tr('AI Verification', 'செயற்கை நுண்ணறிவு சரிபார்ப்பு')}',
@@ -321,10 +322,19 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       ),
       body: Column(
         children: [
+          // Exact React .camera-view (dark radial gradient, grid, oval guide with 4 glowing corners, labeled floating pills)
           Expanded(
+            flex: 6,
             child: Container(
               width: double.infinity,
-              color: const Color(0xFF091729),
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0, -0.4),
+                  radius: 1.1,
+                  colors: [Color(0xFF52667B), Color(0xFF24384F), Color(0xFF091729)],
+                  stops: [0.0, 0.38, 0.78],
+                ),
+              ),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -338,107 +348,141 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                           child: CameraPreview(_cameraController!),
                         ),
                       ),
-                    )
-                  else
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _cameraInitializing ? Icons.camera_alt_outlined : Icons.face,
-                          size: 72,
-                          color: Colors.white.withOpacity(0.28),
-                        ),
-                        const SizedBox(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28),
-                          child: Text(
-                            _cameraInitializing
-                                ? AppStrings.tr('Starting camera...', 'கேமரா தொடங்கப்படுகிறது...')
-                                : (_cameraError ??
-                                    AppStrings.tr(
-                                      'Camera ready for photo capture',
-                                      'புகைப்படம் எடுக்க கேமரா தயார்',
-                                    )),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Color(0xFFC9DAF3), fontSize: 12),
-                          ),
-                        ),
-                      ],
                     ),
 
-                  // Face oval guide
+                  // Subtle 38px grid overlay (.camera-noise)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(painter: _ScannerGridPainter()),
+                    ),
+                  ),
+
+                  // Face oval guide (.face-guide) with 4 glowing #58A1FF corner brackets
                   IgnorePointer(
                     child: Container(
-                      width: 210,
-                      height: 265,
+                      width: 218,
+                      height: 274,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(110),
+                        borderRadius: BorderRadius.circular(109),
                         border: Border.all(
-                          color: const Color(0xFF58A1FF).withOpacity(0.65),
-                          width: 2,
+                          color: _isScanning
+                              ? const Color(0x8C58A1FF)
+                              : Colors.white.withOpacity(0.18),
+                          width: 1.2,
                         ),
+                        boxShadow: _isScanning
+                            ? const [BoxShadow(color: Color(0x474796FD), blurRadius: 28)]
+                            : null,
+                      ),
+                      child: Stack(
+                        children: [
+                          if (!_cameraReady)
+                            Center(
+                              child: Icon(
+                                _cameraInitializing ? Icons.camera_alt_outlined : Icons.face,
+                                size: 84,
+                                color: Colors.white.withOpacity(0.18),
+                              ),
+                            ),
+                          // 4 Glowing Blue Corners
+                          _cornerBracket(top: 10, left: -1, topBorder: true, leftBorder: true),
+                          _cornerBracket(top: 10, right: -1, topBorder: true, rightBorder: true),
+                          _cornerBracket(bottom: 10, right: -1, bottomBorder: true, rightBorder: true),
+                          _cornerBracket(bottom: 10, left: -1, bottomBorder: true, leftBorder: true),
+                          if (_isScanning)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: 135,
+                              child: Container(
+                                height: 3,
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [Colors.transparent, Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFF38BDF8), Colors.transparent],
+                                  ),
+                                  boxShadow: [BoxShadow(color: Color(0xFF38BDF8), blurRadius: 14, spreadRadius: 2)],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
 
-                  // Top status & camera controls
+                  // Top centered Status badge (exact match to React)
                   Positioned(
-                    top: 14,
-                    left: 14,
-                    right: 14,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        StatusBadge(
-                          tone: StatusTone.blue,
-                          label: _cameraReady
-                              ? (isFrontCamera
-                                  ? AppStrings.tr('FRONT CAMERA', 'முன்பக்க கேமரா')
-                                  : AppStrings.tr('BACK CAMERA', 'பின்பக்க கேமரா'))
-                              : AppStrings.tr('CAMERA / UPLOAD READY', 'கேமரா / பதிவேற்றம் தயார்'),
-                        ),
-                        Row(
-                          children: [
-                            if (_cameraReady && !isFrontCamera)
-                              _camControlBtn(
-                                icon: _torchOn ? Icons.flash_on : Icons.flash_off,
-                                onTap: _toggleTorch,
-                              ),
-                            if (_cameras.length > 1) ...[
-                              const SizedBox(width: 8),
-                              _camControlBtn(
-                                icon: Icons.cameraswitch_outlined,
-                                onTap: _switchCamera,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
+                    top: 15,
+                    child: StatusBadge(
+                      tone: _isScanning
+                          ? StatusTone.blue
+                          : (_cameraReady ? StatusTone.green : StatusTone.amber),
+                      label: _isScanning
+                          ? AppStrings.tr('Scanning', 'ஸ்கேன் ஆகிறது')
+                          : (_cameraReady
+                              ? AppStrings.tr('Live Camera', 'நேரலை கேமரா')
+                              : AppStrings.tr('Starting camera', 'கேமரா தொடக்கம்')),
                     ),
                   ),
 
+                  // Guidance text below oval
                   Positioned(
-                    bottom: 18,
+                    bottom: 62,
                     left: 18,
                     right: 18,
                     child: Column(
                       children: [
                         Text(
-                          AppStrings.tr('Position Face Within Frame', 'முகத்தை சட்டத்திற்குள் வைக்கவும்'),
+                          _cameraError ??
+                              AppStrings.tr('Position Face Within Frame', 'முகத்தை சட்டத்திற்குள் வைக்கவும்'),
+                          textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 13,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w700,
+                            shadows: [Shadow(color: Color(0x99000000), blurRadius: 4, offset: Offset(0, 1))],
                           ),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
                           AppStrings.tr(
                             'Ensure single clear face and good lighting',
                             'தெளிவான ஒரு முகம் மற்றும் போதிய வெளிச்சம் இருப்பதை உறுதிசெய்யவும்',
                           ),
-                          style: const TextStyle(color: Color(0xFFC9DAF3), fontSize: 10.5),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Color(0xFFB9C7D7), fontSize: 10),
                         ),
+                      ],
+                    ),
+                  ),
+
+                  // Exact React .camera-floating-controls (bottom-right labeled pills)
+                  Positioned(
+                    right: 14,
+                    bottom: 14,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _camControlPill(
+                          icon: (_torchOn && !isFrontCamera) ? Icons.flashlight_on : Icons.flashlight_off,
+                          label: (_torchOn && !isFrontCamera)
+                              ? AppStrings.tr('Flash ON', 'ஃப்ளாஷ் ON')
+                              : AppStrings.tr('Flash OFF', 'ஃப்ளாஷ் OFF'),
+                          active: _torchOn && !isFrontCamera,
+                          enabled: _cameraReady && !isFrontCamera && !_isScanning,
+                          onTap: _toggleTorch,
+                        ),
+                        if (_cameras.length > 1) ...[
+                          const SizedBox(width: 8),
+                          _camControlPill(
+                            icon: Icons.cameraswitch_outlined,
+                            label: isFrontCamera
+                                ? AppStrings.tr('Back Cam', 'பின் கேமரா')
+                                : AppStrings.tr('Front Cam', 'முன் கேமரா'),
+                            active: false,
+                            enabled: !_isScanning,
+                            onTap: _switchCamera,
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -447,8 +491,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             ),
           ),
 
+          // Exact React .scan-panel
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
             decoration: const BoxDecoration(
               color: Colors.white,
               border: Border(top: BorderSide(color: AppColors.line)),
@@ -456,6 +501,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Text(
+                  AppStrings.tr('BIOMETRIC FACE SCAN', 'பயோமெட்ரிக் முக ஸ்கேன்'),
+                  style: const TextStyle(
+                    color: AppColors.blue,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 10),
                 if (_scanError != null) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
@@ -482,11 +537,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 AppButton(
                   key: const ValueKey('scan_capture_verify_btn'),
                   text: _isScanning
-                      ? AppStrings.tr('Verifying face...', 'முகம் சரிபார்க்கப்படுகிறது...')
-                      : AppStrings.tr('Scan & Verify', 'ஸ்கேன் செய்து சரிபார்'),
+                      ? AppStrings.tr('Analyzing face biometrics…', 'முக பயோமெட்ரிக் ஆய்வு செய்யப்படுகிறது…')
+                      : AppStrings.tr('Scan face with live camera', 'நேரலை கேமராவில் முகத்தை ஸ்கேன் செய்'),
                   onPressed: _captureFromLiveCamera,
                   isLoading: _isScanning,
-                  icon: const Icon(Icons.camera_alt_outlined, size: 17, color: Colors.white),
+                  icon: const Icon(Icons.center_focus_strong_outlined, size: 18, color: Colors.white),
                 ),
                 const SizedBox(height: 8),
                 AppButton(
@@ -504,20 +559,99 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _camControlBtn({required IconData icon, required VoidCallback onTap}) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+  Widget _cornerBracket({
+    double? top,
+    double? bottom,
+    double? left,
+    double? right,
+    bool topBorder = false,
+    bool bottomBorder = false,
+    bool leftBorder = false,
+    bool rightBorder = false,
+  }) {
+    const side = BorderSide(color: Color(0xFF58A1FF), width: 3);
+    return Positioned(
+      top: top,
+      bottom: bottom,
+      left: left,
+      right: right,
       child: Container(
-        width: 36,
-        height: 36,
+        width: 42,
+        height: 42,
         decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.45),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white.withOpacity(0.25)),
+          border: Border(
+            top: topBorder ? side : BorderSide.none,
+            bottom: bottomBorder ? side : BorderSide.none,
+            left: leftBorder ? side : BorderSide.none,
+            right: rightBorder ? side : BorderSide.none,
+          ),
+          borderRadius: BorderRadius.only(
+            topLeft: (topBorder && leftBorder) ? const Radius.circular(20) : Radius.zero,
+            topRight: (topBorder && rightBorder) ? const Radius.circular(20) : Radius.zero,
+            bottomLeft: (bottomBorder && leftBorder) ? const Radius.circular(20) : Radius.zero,
+            bottomRight: (bottomBorder && rightBorder) ? const Radius.circular(20) : Radius.zero,
+          ),
         ),
-        child: Icon(icon, color: Colors.white, size: 18),
       ),
     );
   }
+
+  Widget _camControlPill({
+    required IconData icon,
+    required String label,
+    required bool active,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? const Color(0xF0FACC15) : const Color(0xB8091729),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: active ? const Color(0xFFFDE047) : Colors.white.withOpacity(0.24),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: active ? const Color(0xFF091729) : Colors.white),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: active ? const Color(0xFF091729) : Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScannerGridPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withOpacity(0.03)
+      ..strokeWidth = 1;
+    for (double x = 0; x < size.width; x += 38) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (double y = 0; y < size.height; y += 38) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

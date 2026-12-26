@@ -89,14 +89,21 @@ class AppBottomNav extends StatelessWidget {
 
         return Container(
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.97),
+            color: Colors.white.withOpacity(0.98),
             border: const Border(top: BorderSide(color: AppColors.line, width: 1)),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withOpacity(0.06),
+                blurRadius: 20,
+                offset: const Offset(0, -6),
+              ),
+            ],
           ),
           child: SafeArea(
             top: false,
             child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              height: 70,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: items.map((item) {
