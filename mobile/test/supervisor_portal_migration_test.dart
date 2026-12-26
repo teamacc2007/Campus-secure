@@ -445,8 +445,10 @@ void main() {
     await tester.ensureVisible(fields.at(4));
     await tester.enterText(fields.at(4), 'Escorted out of campus');
 
-    await tester.ensureVisible(find.byKey(const ValueKey('verify_unauth_confirm_btn')));
-    await tester.tap(find.byKey(const ValueKey('verify_unauth_confirm_btn')));
+    final confirmBtn = find.byKey(const ValueKey('verify_unauth_confirm_btn'));
+    await tester.ensureVisible(confirmBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(confirmBtn);
     await tester.pumpAndSettle();
 
     expect(reviewedActionType, 'Unauthorised');
