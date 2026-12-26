@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -116,29 +117,35 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _cameraError = null;
     });
     try {
-      final perm = await Permission.camera.request();
-      if (!perm.isGranted && !perm.isLimited) {
-        if (!mounted) return;
-        setState(() {
-          _cameraInitializing = false;
-          _cameraError = AppStrings.tr(
-            'Camera permission denied. Use Upload Photo or grant camera permission.',
-            'கேமரா அனுமதி மறுக்கப்பட்டது. படம் பதிவேற்று அல்லது கேமரா அனுமதி வழங்கவும்.',
-          );
-        });
-        return;
+      if (!kIsWeb) {
+        final perm = await Permission.camera.request();
+        if (!perm.isGranted && !perm.isLimited) {
+          if (!mounted) return;
+          setState(() {
+            _cameraInitializing = false;
+            _cameraError = AppStrings.tr(
+              'Camera permission denied. Please grant camera permission in settings.',
+              'கேமரா அனுமதி மறுக்கப்பட்டது. அமைப்புகளில் கேமரா அனுமதி வழங்கவும்.',
+            );
+          });
+          return;
+        }
       }
 
       if (_cameras.isEmpty) {
         _cameras = await availableCameras();
+        if (_cameras.isNotEmpty) {
+          final backIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.back);
+          _selectedCameraIndex = backIdx != -1 ? backIdx : 0;
+        }
       }
       if (_cameras.isEmpty) {
         if (!mounted) return;
         setState(() {
           _cameraInitializing = false;
           _cameraError = AppStrings.tr(
-            'Live camera preview unavailable on this device. Use Capture or Upload Photo below.',
-            'நேரலை கேமரா முன்னோட்டம் இல்லை. கீழே புகைப்படம் எடுக்கவும் அல்லது பதிவேற்றவும்.',
+            'Live camera unavailable on this device.',
+            'இந்த சாதனத்தில் நேரலை கேமரா இல்லை.',
           );
         });
         return;
@@ -148,13 +155,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         _selectedCameraIndex = 0;
       }
 
+      final activeCam = _cameras[_selectedCameraIndex];
       final controller = CameraController(
-        _cameras[_selectedCameraIndex],
+        activeCam,
         ResolutionPreset.medium,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
       await controller.initialize();
+      bool torchActive = false;
+      if (activeCam.lensDirection == CameraLensDirection.back && !kIsWeb) {
+        try {
+          await controller.setFlashMode(FlashMode.torch);
+          torchActive = true;
+        } catch (_) {
+          torchActive = false;
+        }
+      }
       if (!mounted) {
         await controller.dispose();
         return;
@@ -163,6 +180,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         _cameraController = controller;
         _cameraReady = true;
         _cameraInitializing = false;
+        _torchOn = torchActive;
         _cameraError = null;
       });
     } catch (_) {
@@ -171,8 +189,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         _cameraInitializing = false;
         _cameraReady = false;
         _cameraError = AppStrings.tr(
-          'Live camera preview unavailable. You can still take or upload a photo below.',
-          'நேரலை கேமரா தொடங்கவில்லை. கீழே புகைப்படம் எடுக்கலாம் அல்லது பதிவேற்றலாம்.',
+          'Live camera could not start. Please allow camera access and try again.',
+          'நேரலை கேமரா தொடங்கவில்லை. கேமரா அனுமதியை இயக்கி மீண்டும் முயற்சிக்கவும்.',
         );
       });
     }
@@ -540,14 +558,6 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   onPressed: _captureFromLiveCamera,
                   isLoading: _isScanning,
                   icon: const Icon(Icons.center_focus_strong_outlined, size: 18, color: Colors.white),
-                ),
-                const SizedBox(height: 8),
-                AppButton(
-                  key: const ValueKey('scan_upload_photo_btn'),
-                  text: AppStrings.tr('Upload Face Photo', 'முகப் படத்தைப் பதிவேற்று'),
-                  variant: ButtonVariant.secondary,
-                  onPressed: _isScanning ? null : () => _pickImage(ImageSource.gallery),
-                  icon: const Icon(Icons.upload_file_outlined, size: 17, color: AppColors.blue),
                 ),
               ],
             ),
