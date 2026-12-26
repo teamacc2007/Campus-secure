@@ -264,11 +264,10 @@ class _UnrecognizedResultScreenState extends State<UnrecognizedResultScreen> {
   }
 
   Future<void> _confirmUnauthorizedSubmission() async {
-    final locInfo = await LocationService.instance.captureCurrentLocation(
-      session: widget.session,
+    final defaultLocation = LocationService.instance.resolveDefaultCampusLocation(
+      widget.session,
       role: widget.role,
     );
-    if (!mounted) return;
     final guardName = (widget.session?.fullName ?? '').trim().isNotEmpty
         ? widget.session!.fullName.trim()
         : 'Security Officer';
@@ -286,7 +285,7 @@ class _UnrecognizedResultScreenState extends State<UnrecognizedResultScreen> {
       summaryTitle: _personNameController.text.trim().isNotEmpty
           ? _personNameController.text.trim()
           : AppStrings.tr('External Visitor', 'வெளி பார்வையாளர்'),
-      summaryDetail: locInfo.locationLabel,
+      summaryDetail: defaultLocation,
       confirmLabel: AppStrings.tr('Confirm', 'உறுதி செய்'),
       onSubmit: (_) async {
         setState(() {
@@ -297,8 +296,8 @@ class _UnrecognizedResultScreenState extends State<UnrecognizedResultScreen> {
           final notesText = _commentController.text.trim().isNotEmpty
               ? _commentController.text.trim()
               : (_failedRegisterNo.isNotEmpty
-                  ? 'Face match ${widget.outcome.similarityPct}%. Entered Register No "$_failedRegisterNo" did not match database. Marked Unauthorized by Security Officer at ${locInfo.locationLabel}.'
-                  : 'Face match ${widget.outcome.similarityPct}%. Identity could not be verified by Security Officer at ${locInfo.locationLabel}.');
+                  ? 'Face match ${widget.outcome.similarityPct}%. Entered Register No "$_failedRegisterNo" did not match database. Marked Unauthorized by Security Officer at $defaultLocation.'
+                  : 'Face match ${widget.outcome.similarityPct}%. Identity could not be verified by Security Officer at $defaultLocation.');
 
           if (widget.unauthorizedSubmitter != null) {
             await widget.unauthorizedSubmitter!(
@@ -306,7 +305,7 @@ class _UnrecognizedResultScreenState extends State<UnrecognizedResultScreen> {
               phoneNumber: _mobileController.text.trim().isNotEmpty
                   ? _mobileController.text.trim()
                   : null,
-              locationBlock: locInfo.locationLabel,
+              locationBlock: defaultLocation,
               guardName: guardName,
               notes: notesText,
               imageBase64: widget.outcome.capturedImageDataUrl.isNotEmpty
@@ -322,7 +321,7 @@ class _UnrecognizedResultScreenState extends State<UnrecognizedResultScreen> {
               phoneNumber: _mobileController.text.trim().isNotEmpty
                   ? _mobileController.text.trim()
                   : null,
-              locationBlock: locInfo.locationLabel,
+              locationBlock: defaultLocation,
               guardName: guardName,
               notes: notesText,
               imageBase64: widget.outcome.capturedImageDataUrl.isNotEmpty

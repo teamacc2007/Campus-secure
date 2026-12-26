@@ -768,38 +768,16 @@ class _AlertsScreenState extends State<AlertsScreen> {
     );
   }
 
-  Future<AccessAlertItem?> _openSupervisorVerificationDialog(AccessAlertItem alert) async {
-    final nameCtrl = TextEditingController(
-      text: (alert.name.trim().isNotEmpty &&
-              !RegExp(r'unrecogni[sz]ed|unknown|external visitor', caseSensitive: false)
-                  .hasMatch(alert.name))
-          ? alert.name.trim()
-          : '',
-    );
-    final addressCtrl = TextEditingController();
-    final contactCtrl = TextEditingController(text: alert.phoneNumber ?? '');
-    final purposeCtrl = TextEditingController();
-    final reportCtrl = TextEditingController();
-    String? voiceNote;
-    String? proofPhoto;
-
-    final locInfo = await LocationService.instance.captureCurrentLocation(
-      session: widget.session,
+  Future<AccessAlertItem?> _openSupervisorVerificationDialog(
+      AccessAlertItem alert) async {
+    final defaultLabel = LocationService.instance.resolveDefaultCampusLocation(
+      widget.session,
       role: widget.role,
     );
-    if (!mounted) {
-      nameCtrl.dispose();
-      addressCtrl.dispose();
-      contactCtrl.dispose();
-      purposeCtrl.dispose();
-      reportCtrl.dispose();
-      return null;
-    }
-
     final resolvedLocation = (alert.locationBlock.trim().isNotEmpty &&
             !['Not identified', 'Not available'].contains(alert.locationBlock))
         ? alert.locationBlock.trim()
-        : locInfo.locationLabel;
+        : defaultLabel;
 
     final now = DateTime.now();
     final incDate =
@@ -808,13 +786,6 @@ class _AlertsScreenState extends State<AlertsScreen> {
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final incDateTime = '${incDate}T$incTime';
 
-    String? nameErr;
-    String? addressErr;
-    String? contactErr;
-    String? purposeErr;
-    String? reportErr;
-    String? apiError;
-    bool isSubmitting = false;
     AccessAlertItem? resultAlert;
 
     await showModalBottomSheet<void>(
@@ -827,305 +798,126 @@ class _AlertsScreenState extends State<AlertsScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 18,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: AppColors.redBg,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.shield_outlined, color: AppColors.red, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                AppStrings.tr('Mark as unauthorized?', 'அனுமதியற்றதாகக் குறிக்கவா?'),
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.text,
-                                ),
-                              ),
-                              Text(
-                                AppStrings.tr(
-                                  'Enter the incident details before confirming this unauthorized event.',
-                                  'இந்த அனுமதியற்ற நிகழ்வை உறுதிப்படுத்தும் முன் விவரங்களைப் பதிவு செய்யவும்.',
-                                ),
-                                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.line),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(alert.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                          Text(
-                            '$resolvedLocation · $incDate $incTime (${AppStrings.tr('Auto-captured', 'தானியங்கி பதிவு')})',
-                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    _fieldLabel('${AppStrings.tr('Name', 'பெயர்')} *'),
-                    VoiceCommentField(
-                      fieldId: 'verify_unauth_name_${alert.recordIdentifier}',
-                      controller: nameCtrl,
-                      maxLines: 1,
-                      hintText: AppStrings.tr('Enter name', 'பெயரை உள்ளிடவும்'),
-                    ),
-                    if (nameErr != null) _errText(nameErr!),
-                    const SizedBox(height: 10),
-
-                    _fieldLabel('${AppStrings.tr('Address', 'முகவரி')} *'),
-                    VoiceCommentField(
-                      fieldId: 'verify_unauth_address_${alert.recordIdentifier}',
-                      controller: addressCtrl,
-                      maxLines: 2,
-                      hintText: AppStrings.tr('Enter complete address', 'முழு முகவரியை உள்ளிடவும்'),
-                    ),
-                    if (addressErr != null) _errText(addressErr!),
-                    const SizedBox(height: 10),
-
-                    _fieldLabel('${AppStrings.tr('Contact Number', 'தொலைபேசி எண்')} *'),
-                    TextField(
-                      key: const ValueKey('verify_unauth_contact_input'),
-                      controller: contactCtrl,
-                      keyboardType: TextInputType.phone,
-                      onChanged: (_) => setDialogState(() => contactErr = null),
-                      style: const TextStyle(fontSize: 12),
-                      decoration: InputDecoration(
-                        hintText: AppStrings.tr('Enter contact number', 'தொடர்பு எண்ணை உள்ளிடவும்'),
-                        hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11)),
-                      ),
-                    ),
-                    if (contactErr != null) _errText(contactErr!),
-                    const SizedBox(height: 10),
-
-                    _fieldLabel('${AppStrings.tr('Purpose', 'நோக்கம்')} *'),
-                    VoiceCommentField(
-                      fieldId: 'verify_unauth_purpose_${alert.recordIdentifier}',
-                      controller: purposeCtrl,
-                      maxLines: 1,
-                      hintText: AppStrings.tr('Enter purpose', 'நோக்கத்தை உள்ளிடவும்'),
-                    ),
-                    if (purposeErr != null) _errText(purposeErr!),
-                    const SizedBox(height: 10),
-
-                    _fieldLabel('${AppStrings.tr('Report', 'அறிக்கை')} *'),
-                    VoiceCommentField(
-                      fieldId: 'verify_unauth_report_${alert.recordIdentifier}',
-                      controller: reportCtrl,
-                      maxLines: 2,
-                      hintText: AppStrings.tr('Enter the report...', 'அறிக்கையை உள்ளிடவும்...'),
-                    ),
-                    if (reportErr != null) _errText(reportErr!),
-                    const SizedBox(height: 10),
-
-                    VoiceNoteRecorder(
-                      value: voiceNote,
-                      onChangeValue: (v) => setDialogState(() => voiceNote = v),
-                      disabled: isSubmitting,
-                    ),
-                    const SizedBox(height: 10),
-                    ProofPhotoPicker(
-                      photo: proofPhoto,
-                      onChangePhoto: (p) => setDialogState(() => proofPhoto = p),
-                      disabled: isSubmitting,
-                    ),
-
-                    if (apiError != null) ...[
-                      const SizedBox(height: 10),
-                      _errText(apiError!),
-                    ],
-                    const SizedBox(height: 14),
-
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton(
-                            text: AppStrings.tr('Cancel', 'ரத்து செய்'),
-                            variant: ButtonVariant.secondary,
-                            onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: AppButton(
-                            key: const ValueKey('verify_unauth_confirm_btn'),
-                            text: isSubmitting
-                                ? AppStrings.tr('Confirming...', 'உறுதிப்படுத்தப்படுகிறது...')
-                                : AppStrings.tr('Confirm', 'உறுதி செய்'),
-                            variant: ButtonVariant.warning,
-                            isLoading: isSubmitting,
-                            onPressed: isSubmitting
-                                ? null
-                                : () async {
-                                    final nErr = nameCtrl.text.trim().isEmpty
-                                        ? AppStrings.tr('Name is required.', 'பெயர் கட்டாயம்.')
-                                        : null;
-                                    final aErr = addressCtrl.text.trim().isEmpty
-                                        ? AppStrings.tr('Address is required.', 'முகவரி கட்டாயம்.')
-                                        : null;
-                                    String? cErr;
-                                    if (contactCtrl.text.trim().isEmpty) {
-                                      cErr = AppStrings.tr('Contact number is required.', 'தொடர்பு எண் கட்டாயம்.');
-                                    } else if (!_isValidPhoneNumber(contactCtrl.text)) {
-                                      cErr = AppStrings.tr(
-                                        'Please enter a valid 10-digit mobile or international number.',
-                                        'சரியான 10 இலக்க கைபேசி எண்ணை உள்ளிடவும்.',
-                                      );
-                                    }
-                                    final pErr = purposeCtrl.text.trim().isEmpty
-                                        ? AppStrings.tr('Purpose is required.', 'நோக்கம் கட்டாயம்.')
-                                        : null;
-                                    final rErr = reportCtrl.text.trim().isEmpty
-                                        ? AppStrings.tr('Report is required.', 'அறிக்கை கட்டாயம்.')
-                                        : null;
-
-                                    if (nErr != null ||
-                                        aErr != null ||
-                                        cErr != null ||
-                                        pErr != null ||
-                                        rErr != null) {
-                                      setDialogState(() {
-                                        nameErr = nErr;
-                                        addressErr = aErr;
-                                        contactErr = cErr;
-                                        purposeErr = pErr;
-                                        reportErr = rErr;
-                                      });
-                                      return;
-                                    }
-
-                                    setDialogState(() {
-                                      isSubmitting = true;
-                                      apiError = null;
-                                      nameErr = addressErr = contactErr = purposeErr = reportErr = null;
-                                    });
-
-                                    final supName = (widget.session?.fullName ?? '').trim().isNotEmpty
-                                        ? widget.session!.fullName.trim()
-                                        : 'Campus Supervisor';
-                                    final supId = (widget.session?.username ?? '').trim().isNotEmpty
-                                        ? widget.session!.username.trim().toUpperCase()
-                                        : 'SUP-01';
-                                    final targetId = alert.recordIdentifier.isNotEmpty
-                                        ? alert.recordIdentifier
-                                        : '${alert.id ?? ''}';
-                                    final reportText = reportCtrl.text.trim();
-
-                                    final extraFields = <String, dynamic>{
-                                      'action_taken': reportText,
-                                      'full_name': nameCtrl.text.trim(),
-                                      'address': addressCtrl.text.trim(),
-                                      'contact_number': contactCtrl.text.trim(),
-                                      'purpose': purposeCtrl.text.trim(),
-                                      'location': resolvedLocation,
-                                      'incident_date': incDate,
-                                      'incident_time': incTime,
-                                      'incident_datetime': incDateTime,
-                                      'supervisor_id': supId,
-                                      'supervisor_name': supName,
-                                      'event_id': targetId,
-                                      'name': alert.name,
-                                      'location_block': alert.locationBlock,
-                                      'guard_name': alert.guardName,
-                                      if (proofPhoto != null && proofPhoto!.isNotEmpty)
-                                        'proof_photo': proofPhoto,
-                                      if (voiceNote != null && voiceNote!.isNotEmpty)
-                                        'voice_note': voiceNote,
-                                    };
-
-                                    try {
-                                      final savedJson = widget.reviewSubmitter != null
-                                          ? await widget.reviewSubmitter!(
-                                              targetId,
-                                              'Unauthorised',
-                                              reportText,
-                                              extraFields,
-                                            )
-                                          : await ApiService.reviewAccessLog(
-                                              targetId,
-                                              'Unauthorised',
-                                              reportText,
-                                              extraFields: extraFields,
-                                            );
-                                      final updated = AccessAlertItem.fromJson(savedJson);
-                                      resultAlert = updated;
-                                      if (mounted) {
-                                        setState(() {
-                                          _accessAlerts = _accessAlerts
-                                              .map((item) =>
-                                                  item.recordIdentifier == alert.recordIdentifier
-                                                      ? updated
-                                                      : item)
-                                              .toList();
-                                        });
-                                        widget.onAlertsChanged?.call();
-                                      }
-                                      if (!dialogCtx.mounted) return;
-                                      Navigator.of(dialogCtx).pop();
-                                    } catch (e) {
-                                      if (!dialogCtx.mounted) return;
-                                      setDialogState(() {
-                                        isSubmitting = false;
-                                        apiError = e.toString().replaceFirst('Exception: ', '');
-                                      });
-                                    }
-                                  },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
+        return _SupervisorVerificationSheet(
+          alert: alert,
+          session: widget.session,
+          resolvedLocation: resolvedLocation,
+          incDate: incDate,
+          incTime: incTime,
+          incDateTime: incDateTime,
+          isValidPhoneNumber: _isValidPhoneNumber,
+          reviewSubmitter: widget.reviewSubmitter,
+          onSaved: (updated) {
+            resultAlert = updated;
+            if (mounted) {
+              setState(() {
+                _accessAlerts = _accessAlerts
+                    .map((item) =>
+                        item.recordIdentifier == alert.recordIdentifier
+                            ? updated
+                            : item)
+                    .toList();
+              });
+              widget.onAlertsChanged?.call();
+            }
           },
         );
       },
     );
 
-    nameCtrl.dispose();
-    addressCtrl.dispose();
-    contactCtrl.dispose();
-    purposeCtrl.dispose();
-    reportCtrl.dispose();
     return resultAlert;
+  }
+
+  Widget _detailRow(String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: Text(k, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          ),
+          Expanded(
+            child: Text(
+              v,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.text),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SupervisorVerificationSheet extends StatefulWidget {
+  final AccessAlertItem alert;
+  final UserSession? session;
+  final String resolvedLocation;
+  final String incDate;
+  final String incTime;
+  final String incDateTime;
+  final bool Function(String phone) isValidPhoneNumber;
+  final AccessReviewSubmitter? reviewSubmitter;
+  final ValueChanged<AccessAlertItem> onSaved;
+
+  const _SupervisorVerificationSheet({
+    required this.alert,
+    required this.session,
+    required this.resolvedLocation,
+    required this.incDate,
+    required this.incTime,
+    required this.incDateTime,
+    required this.isValidPhoneNumber,
+    required this.reviewSubmitter,
+    required this.onSaved,
+  });
+
+  @override
+  State<_SupervisorVerificationSheet> createState() =>
+      _SupervisorVerificationSheetState();
+}
+
+class _SupervisorVerificationSheetState
+    extends State<_SupervisorVerificationSheet> {
+  late final TextEditingController _nameCtrl;
+  final TextEditingController _addressCtrl = TextEditingController();
+  late final TextEditingController _contactCtrl;
+  final TextEditingController _purposeCtrl = TextEditingController();
+  final TextEditingController _reportCtrl = TextEditingController();
+
+  String? _voiceNote;
+  String? _proofPhoto;
+  String? _nameErr;
+  String? _addressErr;
+  String? _contactErr;
+  String? _purposeErr;
+  String? _reportErr;
+  String? _apiError;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(
+      text: (widget.alert.name.trim().isNotEmpty &&
+              !RegExp(r'unrecogni[sz]ed|unknown|external visitor',
+                      caseSensitive: false)
+                  .hasMatch(widget.alert.name))
+          ? widget.alert.name.trim()
+          : '',
+    );
+    _contactCtrl = TextEditingController(text: widget.alert.phoneNumber ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _addressCtrl.dispose();
+    _contactCtrl.dispose();
+    _purposeCtrl.dispose();
+    _reportCtrl.dispose();
+    super.dispose();
   }
 
   Widget _fieldLabel(String text) {
@@ -1147,28 +939,314 @@ class _AlertsScreenState extends State<AlertsScreen> {
       padding: const EdgeInsets.only(top: 4),
       child: Text(
         msg,
-        style: const TextStyle(color: AppColors.redText, fontSize: 11, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          color: AppColors.redText,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
 
-  Widget _detailRow(String k, String v) {
+  @override
+  Widget build(BuildContext context) {
+    final alert = widget.alert;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 112,
-            child: Text(k, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-          ),
-          Expanded(
-            child: Text(
-              v,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.text),
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 18,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColors.redBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.shield_outlined,
+                      color: AppColors.red, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AppStrings.tr('Mark as unauthorized?',
+                            'அனுமதியற்றதாகக் குறிக்கவா?'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      Text(
+                        AppStrings.tr(
+                          'Enter the incident details before confirming this unauthorized event.',
+                          'இந்த அனுமதியற்ற நிகழ்வை உறுதிப்படுத்தும் முன் விவரங்களைப் பதிவு செய்யவும்.',
+                        ),
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(alert.name,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700)),
+                  Text(
+                    '${widget.resolvedLocation} · ${widget.incDate} ${widget.incTime} (${AppStrings.tr('Auto-captured', 'தானியங்கி பதிவு')})',
+                    style: const TextStyle(
+                        fontSize: 11, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _fieldLabel('${AppStrings.tr('Name', 'பெயர்')} *'),
+            VoiceCommentField(
+              fieldId: 'verify_unauth_name_${alert.recordIdentifier}',
+              controller: _nameCtrl,
+              maxLines: 1,
+              hintText: AppStrings.tr('Enter name', 'பெயரை உள்ளிடவும்'),
+            ),
+            if (_nameErr != null) _errText(_nameErr!),
+            const SizedBox(height: 10),
+            _fieldLabel('${AppStrings.tr('Address', 'முகவரி')} *'),
+            VoiceCommentField(
+              fieldId: 'verify_unauth_address_${alert.recordIdentifier}',
+              controller: _addressCtrl,
+              maxLines: 2,
+              hintText: AppStrings.tr(
+                  'Enter complete address', 'முழு முகவரியை உள்ளிடவும்'),
+            ),
+            if (_addressErr != null) _errText(_addressErr!),
+            const SizedBox(height: 10),
+            _fieldLabel('${AppStrings.tr('Contact Number', 'தொலைபேசி எண்')} *'),
+            TextField(
+              key: const ValueKey('verify_unauth_contact_input'),
+              controller: _contactCtrl,
+              keyboardType: TextInputType.phone,
+              onChanged: (_) => setState(() => _contactErr = null),
+              style: const TextStyle(fontSize: 12),
+              decoration: InputDecoration(
+                hintText: AppStrings.tr(
+                    'Enter contact number', 'தொடர்பு எண்ணை உள்ளிடவும்'),
+                hintStyle:
+                    const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(11)),
+              ),
+            ),
+            if (_contactErr != null) _errText(_contactErr!),
+            const SizedBox(height: 10),
+            _fieldLabel('${AppStrings.tr('Purpose', 'நோக்கம்')} *'),
+            VoiceCommentField(
+              fieldId: 'verify_unauth_purpose_${alert.recordIdentifier}',
+              controller: _purposeCtrl,
+              maxLines: 1,
+              hintText: AppStrings.tr('Enter purpose', 'நோக்கத்தை உள்ளிடவும்'),
+            ),
+            if (_purposeErr != null) _errText(_purposeErr!),
+            const SizedBox(height: 10),
+            _fieldLabel('${AppStrings.tr('Report', 'அறிக்கை')} *'),
+            VoiceCommentField(
+              fieldId: 'verify_unauth_report_${alert.recordIdentifier}',
+              controller: _reportCtrl,
+              maxLines: 2,
+              hintText:
+                  AppStrings.tr('Enter the report...', 'அறிக்கையை உள்ளிடவும்...'),
+            ),
+            if (_reportErr != null) _errText(_reportErr!),
+            const SizedBox(height: 10),
+            VoiceNoteRecorder(
+              value: _voiceNote,
+              onChangeValue: (v) => setState(() => _voiceNote = v),
+              disabled: _isSubmitting,
+            ),
+            const SizedBox(height: 10),
+            ProofPhotoPicker(
+              photo: _proofPhoto,
+              onChangePhoto: (p) => setState(() => _proofPhoto = p),
+              disabled: _isSubmitting,
+            ),
+            if (_apiError != null) ...[
+              const SizedBox(height: 10),
+              _errText(_apiError!),
+            ],
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton(
+                    text: AppStrings.tr('Cancel', 'ரத்து செய்'),
+                    variant: ButtonVariant.secondary,
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AppButton(
+                    key: const ValueKey('verify_unauth_confirm_btn'),
+                    text: _isSubmitting
+                        ? AppStrings.tr(
+                            'Confirming...', 'உறுதிப்படுத்தப்படுகிறது...')
+                        : AppStrings.tr('Confirm', 'உறுதி செய்'),
+                    variant: ButtonVariant.warning,
+                    isLoading: _isSubmitting,
+                    onPressed: _isSubmitting
+                        ? null
+                        : () async {
+                            final nErr = _nameCtrl.text.trim().isEmpty
+                                ? AppStrings.tr(
+                                    'Name is required.', 'பெயர் கட்டாயம்.')
+                                : null;
+                            final aErr = _addressCtrl.text.trim().isEmpty
+                                ? AppStrings.tr(
+                                    'Address is required.', 'முகவரி கட்டாயம்.')
+                                : null;
+                            String? cErr;
+                            if (_contactCtrl.text.trim().isEmpty) {
+                              cErr = AppStrings.tr(
+                                  'Contact number is required.',
+                                  'தொடர்பு எண் கட்டாயம்.');
+                            } else if (!widget
+                                .isValidPhoneNumber(_contactCtrl.text)) {
+                              cErr = AppStrings.tr(
+                                'Please enter a valid 10-digit mobile or international number.',
+                                'சரியான 10 இலக்க கைபேசி எண்ணை உள்ளிடவும்.',
+                              );
+                            }
+                            final pErr = _purposeCtrl.text.trim().isEmpty
+                                ? AppStrings.tr(
+                                    'Purpose is required.', 'நோக்கம் கட்டாயம்.')
+                                : null;
+                            final rErr = _reportCtrl.text.trim().isEmpty
+                                ? AppStrings.tr(
+                                    'Report is required.', 'அறிக்கை கட்டாயம்.')
+                                : null;
+
+                            if (nErr != null ||
+                                aErr != null ||
+                                cErr != null ||
+                                pErr != null ||
+                                rErr != null) {
+                              setState(() {
+                                _nameErr = nErr;
+                                _addressErr = aErr;
+                                _contactErr = cErr;
+                                _purposeErr = pErr;
+                                _reportErr = rErr;
+                              });
+                              return;
+                            }
+
+                            setState(() {
+                              _isSubmitting = true;
+                              _apiError = null;
+                              _nameErr = _addressErr = _contactErr =
+                                  _purposeErr = _reportErr = null;
+                            });
+
+                            final supName =
+                                (widget.session?.fullName ?? '').trim().isNotEmpty
+                                    ? widget.session!.fullName.trim()
+                                    : 'Campus Supervisor';
+                            final supId =
+                                (widget.session?.username ?? '').trim().isNotEmpty
+                                    ? widget.session!.username
+                                        .trim()
+                                        .toUpperCase()
+                                    : 'SUP-01';
+                            final targetId = alert.recordIdentifier.isNotEmpty
+                                ? alert.recordIdentifier
+                                : '${alert.id ?? ''}';
+                            final reportText = _reportCtrl.text.trim();
+
+                            final extraFields = <String, dynamic>{
+                              'action_taken': reportText,
+                              'full_name': _nameCtrl.text.trim(),
+                              'address': _addressCtrl.text.trim(),
+                              'contact_number': _contactCtrl.text.trim(),
+                              'purpose': _purposeCtrl.text.trim(),
+                              'location': widget.resolvedLocation,
+                              'incident_date': widget.incDate,
+                              'incident_time': widget.incTime,
+                              'incident_datetime': widget.incDateTime,
+                              'supervisor_id': supId,
+                              'supervisor_name': supName,
+                              'event_id': targetId,
+                              'name': alert.name,
+                              'location_block': alert.locationBlock,
+                              'guard_name': alert.guardName,
+                              if (_proofPhoto != null && _proofPhoto!.isNotEmpty)
+                                'proof_photo': _proofPhoto,
+                              if (_voiceNote != null && _voiceNote!.isNotEmpty)
+                                'voice_note': _voiceNote,
+                            };
+
+                            try {
+                              final savedJson = widget.reviewSubmitter != null
+                                  ? await widget.reviewSubmitter!(
+                                      targetId,
+                                      'Unauthorised',
+                                      reportText,
+                                      extraFields,
+                                    )
+                                  : await ApiService.reviewAccessLog(
+                                      targetId,
+                                      'Unauthorised',
+                                      reportText,
+                                      extraFields: extraFields,
+                                    );
+                              final updated =
+                                  AccessAlertItem.fromJson(savedJson);
+                              widget.onSaved(updated);
+                              if (!mounted) return;
+                              Navigator.of(context).pop();
+                            } catch (e) {
+                              if (!mounted) return;
+                              setState(() {
+                                _isSubmitting = false;
+                                _apiError = e
+                                    .toString()
+                                    .replaceFirst('Exception: ', '');
+                              });
+                            }
+                          },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
