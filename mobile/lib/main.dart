@@ -521,23 +521,45 @@ class _MainNavigatorState extends State<MainNavigator> {
     return ListenableBuilder(
       listenable: LanguageService.instance,
       builder: (context, _) {
+        final isLogin = activeScreen == 'login' || _session == null;
+        final content = _buildScreenContent();
+
         return Scaffold(
-          body: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 430),
-              child: _buildScreenContent(),
-            ),
-          ),
+          backgroundColor: isLogin ? const Color(0xFF0D2F60) : const Color(0xFFE8EDF4),
+          body: isLogin
+              ? content
+              : Center(
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 430),
+                    decoration: const BoxDecoration(
+                      color: AppColors.surface,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x24122746),
+                          blurRadius: 45,
+                          offset: Offset(0, 0),
+                        ),
+                      ],
+                    ),
+                    child: content,
+                  ),
+                ),
           bottomNavigationBar: showNav
-              ? AppBottomNav(
-                  role: _currentRole,
-                  activeScreen: activeScreen,
-                  alertCount: badgeCount,
-                  onSelect: (screen) {
-                    setState(() {
-                      activeScreen = screen;
-                    });
-                  },
+              ? Center(
+                  heightFactor: 1.0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 430),
+                    child: AppBottomNav(
+                      role: _currentRole,
+                      activeScreen: activeScreen,
+                      alertCount: badgeCount,
+                      onSelect: (screen) {
+                        setState(() {
+                          activeScreen = screen;
+                        });
+                      },
+                    ),
+                  ),
                 )
               : null,
         );
