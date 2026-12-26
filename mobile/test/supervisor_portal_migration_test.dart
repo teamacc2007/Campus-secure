@@ -507,11 +507,13 @@ void main() {
     expect(find.text('Student X'), findsOneWidget);
     expect(find.text('Visitor Y'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('records_filter_misbehave')));
     await tester.tap(find.byKey(const ValueKey('records_filter_misbehave')));
     await tester.pumpAndSettle();
     expect(find.text('Student X'), findsOneWidget);
     expect(find.text('Visitor Y'), findsNothing);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('records_tab_worklog')));
     await tester.tap(find.byKey(const ValueKey('records_tab_worklog')));
     await tester.pumpAndSettle();
     expect(find.text('G. Selvam'), findsOneWidget);

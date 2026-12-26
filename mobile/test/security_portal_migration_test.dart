@@ -301,7 +301,9 @@ void main() {
       ),
     );
 
+    await tester.ensureVisible(find.byKey(const ValueKey('unrecognized_register_input')));
     await tester.enterText(find.byKey(const ValueKey('unrecognized_register_input')), '22IT999');
+    await tester.ensureVisible(find.byKey(const ValueKey('verify_register_btn')));
     await tester.tap(find.byKey(const ValueKey('verify_register_btn')));
     await tester.pumpAndSettle();
 
@@ -395,6 +397,7 @@ void main() {
     expect(find.text('Gate Intruder'), findsOneWidget);
     expect(find.text('Hostel Trespasser'), findsNothing);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('alerts_filter_misbehaviour')));
     await tester.tap(find.byKey(const ValueKey('alerts_filter_misbehaviour')));
     await tester.pumpAndSettle();
     expect(find.text('Student One (22IT001)'), findsOneWidget);

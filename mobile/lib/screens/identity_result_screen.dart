@@ -442,7 +442,7 @@ class MisbehaveForwardedView extends StatelessWidget {
     return Scaffold(
       appBar: TopBar(
         title: AppStrings.tr('Misbehaviour report forwarded', 'தவறான நடத்தை புகார் அனுப்பப்பட்டது'),
-        subtitle: report.reportId,
+        subtitle: AppStrings.tr('MISBEHAVIOUR REPORT LOGGED', 'தவறான நடத்தை புகார் பதிவு செய்யப்பட்டது'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),

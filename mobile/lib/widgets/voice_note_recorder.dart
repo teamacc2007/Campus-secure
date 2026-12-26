@@ -27,16 +27,24 @@ class VoiceNoteRecorder extends StatefulWidget {
 }
 
 class _VoiceNoteRecorderState extends State<VoiceNoteRecorder> {
-  final AudioRecorder _recorder = AudioRecorder();
+  AudioRecorder? _recorder;
   bool _recording = false;
   int _elapsedSec = 0;
   String? _errorText;
   Timer? _timer;
 
+  AudioRecorder _ensureRecorder() => _recorder ??= AudioRecorder();
+
   @override
   void dispose() {
     _timer?.cancel();
-    _recorder.dispose();
+    final recorder = _recorder;
+    _recorder = null;
+    if (recorder != null) {
+      try {
+        recorder.dispose().ignore();
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -45,8 +53,9 @@ class _VoiceNoteRecorderState extends State<VoiceNoteRecorder> {
     setState(() => _errorText = null);
 
     try {
+      final recorder = _ensureRecorder();
       final permStatus = await Permission.microphone.request();
-      final hasPerm = permStatus.isGranted || await _recorder.hasPermission();
+      final hasPerm = permStatus.isGranted || await recorder.hasPermission();
       if (!hasPerm) {
         if (!mounted) return;
         setState(() {
@@ -69,7 +78,7 @@ class _VoiceNoteRecorderState extends State<VoiceNoteRecorder> {
         numChannels: 1,
       );
 
-      await _recorder.start(config, path: filePath);
+      await recorder.start(config, path: filePath);
       if (!mounted) return;
       setState(() {
         _recording = true;
@@ -105,7 +114,8 @@ class _VoiceNoteRecorderState extends State<VoiceNoteRecorder> {
     _timer?.cancel();
     _timer = null;
     try {
-      final path = await _recorder.stop();
+      final recorder = _recorder;
+      final path = recorder == null ? null : await recorder.stop();
       if (!mounted) return;
       setState(() => _recording = false);
 
@@ -310,47 +320,66 @@ class VoiceNotePlayerCard extends StatefulWidget {
 }
 
 class _VoiceNotePlayerCardState extends State<VoiceNotePlayerCard> {
-  final AudioPlayer _player = AudioPlayer();
+  AudioPlayer? _player;
   bool _isPlaying = false;
   String? _playbackError;
   StreamSubscription<PlayerState>? _sub;
 
-  @override
-  void initState() {
-    super.initState();
-    _sub = _player.onPlayerStateChanged.listen((state) {
-      if (!mounted) return;
-      setState(() {
-        _isPlaying = state == PlayerState.playing;
-      });
-    });
+  AudioPlayer _ensurePlayer() {
+    final existing = _player;
+    if (existing != null) return existing;
+    final created = AudioPlayer();
+    _sub = created.onPlayerStateChanged.listen(
+      (state) {
+        if (!mounted) return;
+        setState(() {
+          _isPlaying = state == PlayerState.playing;
+        });
+      },
+      onError: (_) {},
+    );
+    _player = created;
+    return created;
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
-    _player.dispose();
+    final sub = _sub;
+    _sub = null;
+    if (sub != null) {
+      try {
+        sub.cancel().ignore();
+      } catch (_) {}
+    }
+    final player = _player;
+    _player = null;
+    if (player != null) {
+      try {
+        player.dispose().ignore();
+      } catch (_) {}
+    }
     super.dispose();
   }
 
   Future<void> _togglePlay() async {
     setState(() => _playbackError = null);
     try {
+      final player = _ensurePlayer();
       if (_isPlaying) {
-        await _player.stop();
+        await player.stop();
         return;
       }
       final raw = widget.source.trim();
       if (raw.startsWith('data:audio/') && raw.contains(',')) {
         final b64 = raw.split(',').sublist(1).join(',');
         final bytes = base64Decode(b64);
-        await _player.play(BytesSource(bytes));
+        await player.play(BytesSource(bytes));
       } else {
         final resolved = await ApiService.resolveMediaUrl(raw);
         if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
-          await _player.play(UrlSource(resolved));
+          await player.play(UrlSource(resolved));
         } else {
-          await _player.play(DeviceFileSource(resolved));
+          await player.play(DeviceFileSource(resolved));
         }
       }
     } catch (_) {

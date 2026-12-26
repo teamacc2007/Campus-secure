@@ -106,7 +106,9 @@ jobs:
 
       - name: Run Flutter tests
         working-directory: mobile
-        run: flutter test
+        run: |
+          set -o pipefail
+          flutter test -r expanded 2>&1 | tee /tmp/flutter-build.log
 
       - name: Build Flutter Android APK
         working-directory: mobile
