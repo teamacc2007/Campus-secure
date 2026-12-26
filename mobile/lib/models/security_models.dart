@@ -327,19 +327,27 @@ class FaceVerificationOutcome {
       livenessError = livenessDetails['checks']['error']?.toString();
     }
 
-    final isUnusable = data['success'] == false ||
-        data['verification_status'] == 'Capture Error' ||
-        livenessError == 'Invalid image' ||
-        lowerMsg.contains('multiple faces') ||
-        lowerMsg.contains('no face detected') ||
-        lowerMsg.contains('no human face');
+    final verStatus = (data['verification_status'] ?? '').toString();
+    final isFaceNotMatched = lowerMsg.contains('not matched') ||
+        lowerMsg.contains('unrecognized') ||
+        lowerMsg.contains('unrecognised') ||
+        lowerMsg.contains('unauthorized') ||
+        lowerMsg.contains('unauthorised') ||
+        verStatus == 'Unauthorized';
+
+    final isUnusable = !isFaceNotMatched &&
+        (verStatus == 'Capture Error' ||
+            livenessError == 'Invalid image' ||
+            lowerMsg.contains('multiple faces') ||
+            lowerMsg.contains('no face detected') ||
+            lowerMsg.contains('no human face') ||
+            (data['success'] == false && data['is_recognized'] == null));
 
     final mpRaw = data['matched_person'];
     final matched = mpRaw is Map<String, dynamic>
         ? MatchedIdentity.fromApiJson(mpRaw, similarityPct: simPct)
         : null;
 
-    final verStatus = (data['verification_status'] ?? '').toString();
     final isAuth = !isUnusable &&
         data['is_recognized'] == true &&
         matched != null &&
