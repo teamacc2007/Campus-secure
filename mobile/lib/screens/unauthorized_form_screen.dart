@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../config/theme.dart';
 import '../l10n/app_strings.dart';
 import '../models/security_models.dart';
@@ -65,6 +68,10 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
   bool _submitted = false;
   String? _phoneError;
   String? _errorMessage;
+  Uint8List? _proofBytes;
+  String? _proofFileName;
+
+  bool get _isSecurityL1 => widget.role == 'security';
 
   @override
   void initState() {

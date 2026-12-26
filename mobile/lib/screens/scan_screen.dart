@@ -253,6 +253,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           _scanError = e.toString().replaceFirst('Exception: ', '');
         });
       }
+    } finally {
+      if (mounted) {
+        setState(() => isScanning = false);
+      }
     }
   }
 
