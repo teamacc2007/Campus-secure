@@ -134,6 +134,33 @@ jobs:
           path: CampusSecure-Flutter.apk
           retention-days: 30
 
+  build-flutter-web-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Build Flutter Web Preview
+        working-directory: mobile
+        run: flutter build web --release --dart-define=API_BASE_URL=https://campus-secure.vercel.app/api/v1
+
+      - name: Upload Flutter Web Preview Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-web-preview
+          path: mobile/build/web
+          retention-days: 14
+
   publish-release:
     needs: [build-android-apk, build-flutter-apk]
     if: always() && (needs.build-android-apk.result == 'success' || needs.build-flutter-apk.result == 'success')
