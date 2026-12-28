@@ -123,10 +123,30 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+      });
+    }
+  } catch (err) {
+    // Retry once on transient network/cold-start errors (e.g., Vercel gateway timeout without CORS headers)
+    if ((options.method || "GET").toUpperCase() === "GET") {
+      await new Promise(r => setTimeout(r, 400));
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+      });
+    } else {
+      throw err;
+    }
+  }
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;

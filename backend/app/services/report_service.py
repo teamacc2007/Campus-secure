@@ -526,6 +526,27 @@ def escalate_report(
         timestamp=now,
     )
     db.commit()
+
+    escalate_inst_id = resolve_report_institution_id(InstitutionLookupContext(db), report)
+    escalate_targets = (
+        ("cso", "manager")
+        if report.classification == CLASSIFICATION_AUTHORISED
+        else ("cso",)
+    )
+    for target_role in escalate_targets:
+        create_notification(
+            db,
+            title="Misbehaviour Report Escalated" if report.classification == CLASSIFICATION_AUTHORISED else "Unauthorised Alert Escalated",
+            message=f"{report.person_name} ({report.register_number or report.mobile_number}) escalated from {report.location_block}",
+            recipient_role=target_role,
+            notification_type="MISBEHAVIOUR" if report.classification == CLASSIFICATION_AUTHORISED else "UNAUTHORISED",
+            reference_id=report.report_id,
+            metadata_json={
+                "classification": report.classification,
+                "report_id": report.report_id,
+                "institution_id": escalate_inst_id,
+            },
+        )
     return _fetch_report_or_404(db, report.report_id)
 
 

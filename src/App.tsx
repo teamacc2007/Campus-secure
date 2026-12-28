@@ -9418,6 +9418,7 @@ function Alerts({
   // Security Reports state (Security, Supervisor, Manager, Admin & CSO Portals share live DB reports)
   const isReportPortal = role === "security" || role === "supervisor" || role === "cso" || role === "manager" || role === "admin";
   const [reportsList, setReportsList] = useState<SecurityReport[]>([]);
+  const [reportsError, setReportsError] = useState<string>("");
   const [selectedReport, setSelectedReport] = useState<SecurityReport | null>(null);
   const [reportFilter, setReportFilter] = useState<"all" | "reports" | "alerts">("all");
 
@@ -9432,6 +9433,7 @@ function Alerts({
 
   const loadReports = () => {
     if (isReportPortal) {
+      setReportsError("");
       fetchReports()
         .then(data => {
           if (Array.isArray(data)) {
@@ -9450,7 +9452,17 @@ function Alerts({
             }
           }
         })
-        .catch(() => {});
+        .catch((err: any) => {
+          const isAuthErr = err?.status === 401;
+          setReportsError(
+            isAuthErr
+              ? tr(
+                  "Session expired or signed in on another device. Please sign in again to load alerts.",
+                  "அமர்வு காலாவதியானது. எச்சரிக்கைகளைப் பார்க்க மீண்டும் உள்நுழையவும்.",
+                )
+              : err?.message || tr("Unable to load reports from server.", "சேவையகத்திலிருந்து அறிக்கைகளை ஏற்ற முடியவில்லை."),
+          );
+        });
     }
   };
 
@@ -10299,6 +10311,18 @@ function Alerts({
 
       {(role === "cso" || role === "manager" || role === "supervisor") && (
         <div className="notification-legend"><span><i />{tr("Unread", "படிக்காதவை")}</span><strong>{alertRows.filter(row => reviewFor(reviews, row).status === "Pending Verification").length} {tr("pending verification", "சரிபார்ப்பு நிலுவையில்")}</strong></div>
+      )}
+
+      {reportsError && (
+        <div className="report-error-banner" style={{ marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <AlertTriangle size={15} />
+            <span>{reportsError}</span>
+          </span>
+          <button type="button" className="text-action" onClick={loadReports}>
+            {tr("Retry", "மீண்டும் முயற்சி")}
+          </button>
+        </div>
       )}
 
       <div className="alert-list">
@@ -12210,17 +12234,14 @@ function OversightHome({
       })();
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
       try {
-        const [accessRes, reportData] = await Promise.all([
-          fetch(`${API_BASE_URL}/api/v1/access-logs/?limit=500`, { headers })
-            .then(r => (r.ok ? r.json() : null))
-            .catch(() => null),
-          fetchReports().catch(() => null),
-        ]);
-        if (!active) return;
-        if (Array.isArray(accessRes)) {
+        const accessRes = await fetch(`${API_BASE_URL}/api/v1/access-logs/?limit=500`, { headers })
+          .then(r => (r.ok ? r.json() : null))
+          .catch(() => null);
+        if (active && Array.isArray(accessRes)) {
           setAccessRows(accessRes);
         }
-        if (Array.isArray(reportData)) {
+        const reportData = await fetchReports().catch(() => null);
+        if (active && Array.isArray(reportData)) {
           setReportsList(reportData);
         }
       } finally {
@@ -14262,68 +14283,75 @@ function CampusEntries({
 
   useEffect(() => {
     let active = true;
-    const token = localStorage.getItem("campus_token") || "";
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+    (async () => {
+      const stored = await getStoredSession();
+      const token = stored?.token || (() => {
+        try { return localStorage.getItem("campus_token") || ""; } catch { return ""; }
+      })();
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
-    fetch(`${API_BASE_URL}/api/v1/access-logs/?limit=300`, { headers })
-      .then(res => (res.ok ? res.json() : null))
-      .then((data: any[]) => {
-        if (!active || !Array.isArray(data)) return;
-        const mapped: LogRecord[] = data.map(mapBackendAccessLogToRecord);
-        setDbLogs(mapped);
-      })
-      .catch(() => {});
+      await fetch(`${API_BASE_URL}/api/v1/access-logs/?limit=300`, { headers })
+        .then(res => (res.ok ? res.json() : null))
+        .then((data: any[]) => {
+          if (!active || !Array.isArray(data)) return;
+          const mapped: LogRecord[] = data.map(mapBackendAccessLogToRecord);
+          setDbLogs(mapped);
+        })
+        .catch(() => {});
 
-    fetchReports()
-      .then(reports => {
-        if (!active || !Array.isArray(reports)) return;
-        const mappedMis: LogRecord[] = reports
-          .filter(r => r.classification === "AUTHORISED")
-          .map(r => {
-            const { dateTime: dt, time: timePart } = backendTimestampToLocal(r.created_at);
-            const details = r.authorisation_details || {};
-            const isRevoked = r.status === "REVOKED";
-            const matchedStudent = r.register_number
-              ? studentMatches.find(s => s.registerNumber.toUpperCase() === r.register_number!.trim().toUpperCase())
-              : undefined;
-            return {
-              initials: r.person_name ? r.person_name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "MB" : "MB",
-              name: r.person_name,
-              id: r.register_number || "Not available",
-              institution: normalizeInstitutionName(matchedStudent?.institute || DEFAULT_INSTITUTION),
-              department: details.department || matchedStudent?.department || "Not available",
-              year: details.year || (matchedStudent?.year ? `Year ${matchedStudent.year}` : undefined),
-              residence: details.residence_type === "Hosteller" || details.residence_type === "Hostel" ? "Hosteller" : "Day scholar",
-              block: r.location_block || "Main Gate",
-              time: timePart,
-              dateTime: dt,
-              event: "Denied",
-              tone: isRevoked ? "green" : "amber",
-              personType: details.person_type === "Staff" ? "Staff" : "Student",
-              category: "Misbehaviour",
-              accessCategory: "Misbehaviour",
-              logId: r.report_id,
-              phoneNumber: r.mobile_number,
-              guard: r.reported_by_name,
-              guardNumber: r.reported_by_identifier || r.reported_by_username,
-              guardNotes: r.security_comments || "Misbehaviour reported",
-              entries: 1,
-              decision: "Denied",
-              photo: r.proof_photo || matchedStudent?.photo || undefined,
-              proofPhoto: r.proof_photo || undefined,
-              voiceNote: r.voice_note || undefined,
-              actionTaken: r.cso_comments || r.supervisor_comments || r.security_comments || r.status,
-              reviewStatus:
-                r.status === "REVOKED"
-                  ? "Revoked"
-                  : r.status === "ACTION TAKEN"
-                  ? "Verified"
-                  : "Pending Verification",
-            };
-          });
-        setMisbehaviourRows(mappedMis);
-      })
-      .catch(() => {});
+      if (!active) return;
+
+      await fetchReports()
+        .then(reports => {
+          if (!active || !Array.isArray(reports)) return;
+          const mappedMis: LogRecord[] = reports
+            .filter(r => r.classification === "AUTHORISED")
+            .map(r => {
+              const { dateTime: dt, time: timePart } = backendTimestampToLocal(r.created_at);
+              const details = r.authorisation_details || {};
+              const isRevoked = r.status === "REVOKED";
+              const matchedStudent = r.register_number
+                ? studentMatches.find(s => s.registerNumber.toUpperCase() === r.register_number!.trim().toUpperCase())
+                : undefined;
+              return {
+                initials: r.person_name ? r.person_name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "MB" : "MB",
+                name: r.person_name,
+                id: r.register_number || "Not available",
+                institution: normalizeInstitutionName(matchedStudent?.institute || DEFAULT_INSTITUTION),
+                department: details.department || matchedStudent?.department || "Not available",
+                year: details.year || (matchedStudent?.year ? `Year ${matchedStudent.year}` : undefined),
+                residence: details.residence_type === "Hosteller" || details.residence_type === "Hostel" ? "Hosteller" : "Day scholar",
+                block: r.location_block || "Main Gate",
+                time: timePart,
+                dateTime: dt,
+                event: "Denied",
+                tone: isRevoked ? "green" : "amber",
+                personType: details.person_type === "Staff" ? "Staff" : "Student",
+                category: "Misbehaviour",
+                accessCategory: "Misbehaviour",
+                logId: r.report_id,
+                phoneNumber: r.mobile_number,
+                guard: r.reported_by_name,
+                guardNumber: r.reported_by_identifier || r.reported_by_username,
+                guardNotes: r.security_comments || "Misbehaviour reported",
+                entries: 1,
+                decision: "Denied",
+                photo: r.proof_photo || matchedStudent?.photo || undefined,
+                proofPhoto: r.proof_photo || undefined,
+                voiceNote: r.voice_note || undefined,
+                actionTaken: r.cso_comments || r.supervisor_comments || r.security_comments || r.status,
+                reviewStatus:
+                  r.status === "REVOKED"
+                    ? "Revoked"
+                    : r.status === "ACTION TAKEN"
+                    ? "Verified"
+                    : "Pending Verification",
+              };
+            });
+          setMisbehaviourRows(mappedMis);
+        })
+        .catch(() => {});
+    })();
 
     return () => {
       active = false;
