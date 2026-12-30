@@ -173,16 +173,6 @@ class _LoginScreenState extends State<LoginScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
-          'OFFICIAL INSTITUTION PORTAL',
-          style: TextStyle(
-            fontSize: 8.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.0,
-            color: Color(0xFF5CE3A6),
-          ),
-        ),
-        const SizedBox(height: 3),
         Text(
           'SRM GROUP OF INSTITUTIONS',
           style: TextStyle(

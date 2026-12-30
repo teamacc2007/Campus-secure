@@ -1029,7 +1029,7 @@ export function VoiceNoteRecorder({
   return (
     <div className="voice-note-recorder">
       <div className="voice-note-label-row">
-        <span>{tr("Voice Note (Shared with Supervisor & CSO)", "குரல் குறிப்பு (மேற்பார்வையாளர் & CSO உடன் பகிரப்படும்)")}</span>
+        <span>{tr("Voice Note", "குரல் குறிப்பு")}</span>
       </div>
 
       {recording ? (

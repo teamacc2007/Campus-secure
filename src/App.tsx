@@ -734,7 +734,6 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
           <img src="/srm-logo.png" alt="SRM Institute of Science and Technology Emblem" />
         </div>
         <div className="login-inst-text">
-          <span className="inst-badge">OFFICIAL INSTITUTION PORTAL</span>
           <h1 className="inst-title">SRM GROUP OF INSTITUTIONS</h1>
           <h2 className="inst-sub">TRICHY</h2>
           <p className="app-subtitle">Campus Secure</p>
@@ -2241,26 +2240,15 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
           </dl>
         )}
       </section>
-      {role !== "security" && role !== "cso" && (
-        isTrichySRM ? (
-          <section className="access-card allowed">
-            <div><ShieldCheck size={21} /></div>
-            <div>
-              <span>{role === "warden" ? tr("RESIDENT IDENTITY", "தங்கும் மாணவர் அடையாளம்") : tr("CAMPUS IDENTITY", "வளாக அடையாளம்")}</span>
-              <strong>{tr("Internal person recognized", "நிறுவன நபர் அடையாளம் காணப்பட்டார்")}</strong>
-              <p>{tr(`Official student of ${institute}. Entry permitted at ${location}.`, `${institute} மாணவர். ${location} வழியாக நுழைவு அனுமதிக்கப்பட்டது.`)}</p>
-            </div>
-          </section>
-        ) : (
-          <section className="access-card allowed external-campus-card">
-            <div><Building2 size={21} /></div>
-            <div>
-              <span>{tr("EXTERNAL SRM CAMPUS PERSON", "வெளி எஸ்.ஆர்.எம் வளாக நபர்")}</span>
-              <strong>{institute}</strong>
-              <p>{tr(`Enrolled student from sister institution. Inter-campus visitor access recorded for ${location}.`, `சகோதர நிறுவன மாணவர். ${location} இல் வளாகங்களுக்கு இடையிலான பார்வையாளர் அனுமதி பதிவு செய்யப்பட்டது.`)}</p>
-            </div>
-          </section>
-        )
+      {role !== "security" && role !== "cso" && isTrichySRM && (
+        <section className="access-card allowed">
+          <div><ShieldCheck size={21} /></div>
+          <div>
+            <span>{role === "warden" ? tr("RESIDENT IDENTITY", "தங்கும் மாணவர் அடையாளம்") : tr("CAMPUS IDENTITY", "வளாக அடையாளம்")}</span>
+            <strong>{tr("Internal person recognized", "நிறுவன நபர் அடையாளம் காணப்பட்டார்")}</strong>
+            <p>{tr(`Official student of ${institute}. Entry permitted at ${location}.`, `${institute} மாணவர். ${location} வழியாக நுழைவு அனுமதிக்கப்பட்டது.`)}</p>
+          </div>
+        </section>
       )}
       {role === "security" ? (
         <>
@@ -9432,6 +9420,7 @@ function Alerts({
   // Manager & Admin Requests state
   const [requestsList, setRequestsList] = useState<any[]>([]);
   const [activeFilter, setActiveFilter] = useState<"all" | "alerts" | "requests">("all");
+  const [requestStatusFilter, setRequestStatusFilter] = useState<"all" | "completed" | "pending">("all");
   const [selectedRequest, setSelectedRequest] = useState<any | null>(null);
   const [replyMessage, setReplyMessage] = useState("");
   const [replyError, setReplyError] = useState<string | null>(null);
@@ -10546,9 +10535,188 @@ function Alerts({
         </div>
       )}
 
+      {/* ADMIN REQUESTS DASHBOARD (KPI TILES + TABLE) */}
+      {role === "admin" && activeFilter === "requests" && (() => {
+        const isReqCompleted = (req: any) =>
+          req.status === "Replied" ||
+          req.status === "Approved" ||
+          req.status === "Completed" ||
+          req.status === "Rejected";
+        const totalRequestsCount = requestsList.length;
+        const completedRequestsCount = requestsList.filter(isReqCompleted).length;
+        const pendingRequestsCount = totalRequestsCount - completedRequestsCount;
+        const visibleRequests = requestsList.filter(req => {
+          if (requestStatusFilter === "completed") return isReqCompleted(req);
+          if (requestStatusFilter === "pending") return !isReqCompleted(req);
+          return true;
+        });
+
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginTop: "4px" }}>
+            <div className="cso-kpi-grid three" role="group" aria-label="Request summary metrics">
+              <button
+                type="button"
+                className={`cso-kpi-card blue${requestStatusFilter === "all" ? " active-filter-blue" : ""}`}
+                onClick={() => setRequestStatusFilter("all")}
+                style={{
+                  textAlign: "left",
+                  cursor: "pointer",
+                  borderColor: requestStatusFilter === "all" ? "#0b5ed7" : undefined,
+                  boxShadow: requestStatusFilter === "all" ? "0 0 0 2px rgba(11, 94, 215, 0.14)" : undefined,
+                }}
+              >
+                <span>Total Requests</span>
+                <strong>{totalRequestsCount}</strong>
+                <small>All submitted requests</small>
+              </button>
+              <button
+                type="button"
+                className={`cso-kpi-card green${requestStatusFilter === "completed" ? " active-filter-green" : ""}`}
+                onClick={() => setRequestStatusFilter(prev => (prev === "completed" ? "all" : "completed"))}
+                style={{
+                  textAlign: "left",
+                  cursor: "pointer",
+                  borderColor: requestStatusFilter === "completed" ? "#16a34a" : undefined,
+                  boxShadow: requestStatusFilter === "completed" ? "0 0 0 2px rgba(22, 163, 74, 0.14)" : undefined,
+                }}
+              >
+                <span>Completed</span>
+                <strong>{completedRequestsCount}</strong>
+                <small>Approved, replied or closed</small>
+              </button>
+              <button
+                type="button"
+                className={`cso-kpi-card amber${requestStatusFilter === "pending" ? " active-filter-amber" : ""}`}
+                onClick={() => setRequestStatusFilter(prev => (prev === "pending" ? "all" : "pending"))}
+                style={{
+                  textAlign: "left",
+                  cursor: "pointer",
+                  borderColor: requestStatusFilter === "pending" ? "#d97706" : undefined,
+                  boxShadow: requestStatusFilter === "pending" ? "0 0 0 2px rgba(217, 119, 6, 0.16)" : undefined,
+                }}
+              >
+                <span>Pending</span>
+                <strong>{pendingRequestsCount}</strong>
+                <small>Awaiting admin action</small>
+              </button>
+            </div>
+
+            <section className="cso-overview-card cso-overview-drilldown-card" aria-label="Requests Table">
+              <div className="cso-drilldown-head">
+                <div className="cso-drilldown-title">
+                  <Send size={17} />
+                  <h3>
+                    {requestStatusFilter === "completed"
+                      ? "Completed Requests"
+                      : requestStatusFilter === "pending"
+                      ? "Pending Requests"
+                      : "All Requests"}
+                  </h3>
+                </div>
+                {requestStatusFilter !== "all" && (
+                  <button
+                    type="button"
+                    className="cso-clear-pill-btn"
+                    onClick={() => setRequestStatusFilter("all")}
+                  >
+                    <X size={13} />
+                    Show all
+                  </button>
+                )}
+              </div>
+
+              {visibleRequests.length > 0 ? (
+                <div className="table-wrap" style={{ overflowX: "auto" }}>
+                  <table className="audit-table supervisor-records-table cso-entries-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Request ID</th>
+                        <th>Type</th>
+                        <th>Requested By</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleRequests.map((req, idx) => {
+                        const isStdChange = isStudentChangeRequest(req);
+                        const isPending = req.status === "Sent" || req.status === "Pending Approval";
+                        const tone =
+                          req.status === "Replied" || req.status === "Approved" || req.status === "Completed"
+                            ? "green"
+                            : req.status === "Rejected"
+                            ? "red"
+                            : req.status === "Viewed"
+                            ? "blue"
+                            : "amber";
+                        return (
+                          <tr
+                            key={req.request_id}
+                            onClick={() => openRequest(req)}
+                            style={{ cursor: "pointer" }}
+                          >
+                            <td>{idx + 1}</td>
+                            <td style={{ fontWeight: 600, color: "#0b5ed7", whiteSpace: "nowrap" }}>
+                              {req.request_id}
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              {isStdChange ? getStudentChangeRequestLabel(req) : "Manager Request"}
+                            </td>
+                            <td>
+                              <div style={{ fontWeight: 500, color: "#1e293b" }}>{req.manager_name || "—"}</div>
+                              <div style={{ fontSize: "12px", color: "#64748b" }}>{req.institution || "—"}</div>
+                            </td>
+                            <td style={{ whiteSpace: "nowrap", fontSize: "12px", color: "#475569" }}>
+                              {req.created_at ? req.created_at.replace("T", " ").slice(0, 16) : "—"}
+                            </td>
+                            <td>
+                              <Status tone={tone}>
+                                {req.status === "Sent" ? "New / Unread" : req.status}
+                              </Status>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="cso-bulk-toggle-btn"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  openRequest(req);
+                                }}
+                                style={{ whiteSpace: "nowrap" }}
+                              >
+                                {isStdChange && isPending ? "Action" : "Open"}
+                                <ChevronRight size={13} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <Send size={24} />
+                  <strong>
+                    {requestStatusFilter === "completed"
+                      ? "No completed requests yet"
+                      : requestStatusFilter === "pending"
+                      ? "No pending requests"
+                      : "No requests found"}
+                  </strong>
+                  <span>Requests submitted by managers will appear here.</span>
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
+
       <div className="alert-list">
         {/* REQUEST CARDS FOR ADMIN PORTAL */}
-        {role === "admin" && (activeFilter === "requests" || (activeFilter === "all" && reportFilter === "all")) && requestsList.map(req => {
+        {role === "admin" && activeFilter === "all" && reportFilter === "all" && requestsList.map(req => {
           const isStdChange = isStudentChangeRequest(req);
           const isPending = req.status === "Sent" || req.status === "Pending Approval";
           const tone =
@@ -10589,7 +10757,7 @@ function Alerts({
                     {req.status === "Sent" ? "New / Unread" : req.status}
                   </Status>
                   <button type="button" onClick={(e) => { e.stopPropagation(); openRequest(req); }}>
-                    {isStdChange && isPending ? "Review & Decide" : "Open"} <ChevronRight size={13} />
+                    {isStdChange && isPending ? "Action" : "Open"} <ChevronRight size={13} />
                   </button>
                 </div>
               </div>
@@ -11872,13 +12040,23 @@ function CsoOverviewDashboard({
     [effectiveReports, mergedUnauthorizedEntries, reviews],
   );
 
+  const isCsoSeverityMode = viewerRole === "cso" && !authorizedLogs;
   const unauthRows = useMemo(
     () => allIncidentRows.filter(item => item.recordType === "unauthorised"),
     [allIncidentRows],
   );
-  const misbehaveRows = useMemo(
-    () => allIncidentRows.filter(item => item.recordType === "misbehave"),
+  const severityRows = useMemo(
+    () => allIncidentRows.filter(item => item.kind === "report" && item.isFlagged),
     [allIncidentRows],
+  );
+  const misbehaveRows = useMemo(
+    () =>
+      allIncidentRows.filter(item =>
+        isCsoSeverityMode
+          ? item.recordType === "misbehave" && !(item.kind === "report" && item.isFlagged)
+          : item.recordType === "misbehave",
+      ),
+    [allIncidentRows, isCsoSeverityMode],
   );
 
   const todayIso = getLocalIsoDate();
@@ -11925,6 +12103,10 @@ function CsoOverviewDashboard({
     () => misbehaveRows.filter(r => matchesDateRange(r.dateIso)),
     [misbehaveRows, fromDate, toDate, externalCumulative],
   );
+  const trendSeverityRows = useMemo(
+    () => severityRows.filter(r => matchesDateRange(r.dateIso)),
+    [severityRows, fromDate, toDate, externalCumulative],
+  );
   const trendAuthRows = useMemo(
     () => authRows.filter(r => matchesDateRange(r.dateIso)),
     [authRows, fromDate, toDate, externalCumulative],
@@ -11936,9 +12118,11 @@ function CsoOverviewDashboard({
       secondary: misbehaveRows.filter(r => matchesDistributionFilter(r.dateIso)).length,
       ...(authorizedLogs
         ? { tertiary: authRows.filter(r => matchesDistributionFilter(r.dateIso)).length }
+        : isCsoSeverityMode
+        ? { tertiary: severityRows.filter(r => matchesDistributionFilter(r.dateIso)).length }
         : {}),
     }),
-    [unauthRows, misbehaveRows, authRows, authorizedLogs, distributionMode, fromDate, toDate, todayIso, externalCumulative],
+    [unauthRows, misbehaveRows, severityRows, authRows, authorizedLogs, isCsoSeverityMode, distributionMode, fromDate, toDate, todayIso, externalCumulative],
   );
 
   const filteredUnauthRows = useMemo(
@@ -11948,6 +12132,10 @@ function CsoOverviewDashboard({
   const filteredMisbehaveRows = useMemo(
     () => misbehaveRows.filter(r => matchesDistributionFilter(r.dateIso)),
     [misbehaveRows, distributionMode, fromDate, toDate, todayIso, externalCumulative],
+  );
+  const filteredSeverityRows = useMemo(
+    () => severityRows.filter(r => matchesDistributionFilter(r.dateIso)),
+    [severityRows, distributionMode, fromDate, toDate, todayIso, externalCumulative],
   );
   const filteredAuthRows = useMemo(
     () => authRows.filter(r => matchesDistributionFilter(r.dateIso)),
@@ -12031,9 +12219,9 @@ function CsoOverviewDashboard({
     <>
       <OverviewAnalyticsBoard
         pieTitle="Incident Distribution"
-        pieAriaLabel="Unauthorised vs Misbehave pie chart"
+        pieAriaLabel={isCsoSeverityMode ? "Unauthorised vs Misbehave vs Severity pie chart" : "Unauthorised vs Misbehave pie chart"}
         trendTitle="Incident Trend"
-        trendAriaLabel="Daily Unauthorised and Misbehave trend"
+        trendAriaLabel={isCsoSeverityMode ? "Daily Unauthorised, Misbehave and Severity trend" : "Daily Unauthorised and Misbehave trend"}
         trendChartType="bar"
         enableTrendDateFilters={!isAdminOrCso}
         hideTrendRangeSelect
@@ -12074,6 +12262,13 @@ function CsoOverviewDashboard({
                 dateIsos: trendAuthRows.map(r => r.dateIso),
                 color: "#16a34a",
               }
+            : isCsoSeverityMode
+            ? {
+                label: "Severity",
+                count: trendSeverityRows.length,
+                dateIsos: trendSeverityRows.map(r => r.dateIso),
+                color: "#dc2626",
+              }
             : undefined
         }
         loading={loading}
@@ -12101,16 +12296,6 @@ function CsoOverviewDashboard({
                     }}
                     ariaLabel="Filter to date"
                   />
-                  <button
-                    type="button"
-                    className={`cso-category-tab flagged${flaggedOnly ? " active" : ""}`}
-                    onClick={() => setFlaggedOnly(prev => !prev)}
-                  >
-                    <Flag size={13} fill={flaggedOnly ? "#ffffff" : "#991b1b"} color={flaggedOnly ? "#ffffff" : "#991b1b"} />
-                    <span>
-                      Severe ({filteredAllRows.filter(r => r.kind === "report" && r.isFlagged).length})
-                    </span>
-                  </button>
                 </div>
               )}
               {onOpenScan && (
@@ -12136,6 +12321,8 @@ function CsoOverviewDashboard({
               ? filteredMisbehaveRows
               : selectedSector === "tertiary" && authorizedLogs
               ? filteredAuthRows
+              : selectedSector === "tertiary" && isCsoSeverityMode
+              ? filteredSeverityRows
               : filteredAllRows;
           const dateFilteredSelectedRows = hasSelection
             ? selectedDayIso
@@ -12155,15 +12342,17 @@ function CsoOverviewDashboard({
             : locationFilteredSelectedRows;
           const tableTitle =
             flaggedOnly && !selectedSector
-              ? "Severe Records"
+              ? "Severity Records"
               : selectedSector === "primary"
               ? "Unauthorised Records"
               : selectedSector === "secondary"
               ? flaggedOnly
-                ? "Severe Misbehave Records"
+                ? "Severity Misbehave Records"
                 : "Misbehave Records"
               : selectedSector === "tertiary" && authorizedLogs
               ? "Authorised Records"
+              : selectedSector === "tertiary" && isCsoSeverityMode
+              ? "Severity Records"
               : "Unauthorised & Incident Records";
           const statusTone =
             flaggedOnly && !selectedSector
@@ -14596,16 +14785,6 @@ function CampusEntries({
         ...misbehaviourRows,
         ...baseSourceLogs.filter(row => isRowUnauthorized(row, reviewFor(reviews, row)) || row.accessCategory === "Unauthorized"),
       ]
-    : isManagerScope
-    ? [
-        ...misbehaviourRows,
-        ...baseSourceLogs.filter(
-          b =>
-            !misbehaviourRows.some(m => m.logId === b.logId) &&
-            !isRowUnauthorized(b, reviewFor(reviews, b)) &&
-            ["Authorized", "Misbehaviour", "Revoked"].includes(recordCategory(reviews, b)),
-        ),
-      ]
     : [
         ...misbehaviourRows,
         ...baseSourceLogs.filter(b => !misbehaviourRows.some(m => m.logId === b.logId)),
@@ -14748,7 +14927,7 @@ function CampusEntries({
               <select value={category} onChange={event => setCategory(event.target.value)}>
                 <option value="All Categories">All Categories</option>
                 <option value="Authorized">Authorized</option>
-                {!isManagerScope && <option value="Unauthorized">Unauthorised</option>}
+                <option value="Unauthorized">Unauthorised</option>
                 <option value="Misbehaviour">Misbehave</option>
                 <option value="Revoked">Revoked</option>
               </select>

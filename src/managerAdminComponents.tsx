@@ -4578,12 +4578,61 @@ export function AdminLocationsDirectory({
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newInstitution, setNewInstitution] = useState<string>(CANONICAL_INSTITUTIONS[0]);
+  const [newCustomInstitution, setNewCustomInstitution] = useState("");
+  const [customInstitutions, setCustomInstitutions] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("campus_secure_custom_institutions");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [customInstOverrides, setCustomInstOverrides] = useState<Record<number, string>>(() => {
+    try {
+      const raw = localStorage.getItem("campus_secure_location_inst_overrides");
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [editingLoc, setEditingLoc] = useState<CampusLocationItem | null>(null);
   const [editName, setEditName] = useState("");
   const [editInstitution, setEditInstitution] = useState<string>(CANONICAL_INSTITUTIONS[0]);
+  const [editCustomInstitution, setEditCustomInstitution] = useState("");
   const [editActive, setEditActive] = useState(true);
+
+  const allInstitutionOptions = useMemo(() => {
+    const merged = [...CANONICAL_INSTITUTIONS, ...customInstitutions];
+    return Array.from(new Set(merged));
+  }, [customInstitutions]);
+
+  const persistCustomInstitution = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setCustomInstitutions(prev => {
+      if (prev.some(item => item.toLowerCase() === trimmed.toLowerCase())) return prev;
+      if (CANONICAL_INSTITUTIONS.some(item => item.toLowerCase() === trimmed.toLowerCase())) return prev;
+      const next = [...prev, trimmed];
+      try {
+        localStorage.setItem("campus_secure_custom_institutions", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const applyLocationOverride = (locId: number, instName: string) => {
+    setCustomInstOverrides(prev => {
+      const next = { ...prev, [locId]: instName };
+      try {
+        localStorage.setItem("campus_secure_location_inst_overrides", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   const loadLocations = async () => {
     setLoading(true);
@@ -4615,12 +4664,18 @@ export function AdminLocationsDirectory({
       setErrorMsg("Please enter a block or location name.");
       return;
     }
+    const isOther = newInstitution === "__other__";
+    const resolvedInstitution = isOther ? newCustomInstitution.trim() : newInstitution;
+    if (isOther && !resolvedInstitution) {
+      setErrorMsg("Please enter the new institution name.");
+      return;
+    }
     setSubmitting(true);
     setErrorMsg("");
     try {
       const session = await getStoredSession().catch(() => null);
       const token = session?.token || localStorage.getItem("campus_token") || "";
-      const instId = institutionIdFromName(newInstitution);
+      const instId = institutionIdFromName(resolvedInstitution);
       const res = await fetch(`${API_BASE_URL}/api/v1/locations/`, {
         method: "POST",
         headers: {
@@ -4631,6 +4686,7 @@ export function AdminLocationsDirectory({
           name: cleanName,
           category: "Campus Block",
           institution_id: instId,
+          institution_name: resolvedInstitution,
           is_active: true,
         }),
       });
@@ -4640,13 +4696,21 @@ export function AdminLocationsDirectory({
         return;
       }
       const created: CampusLocationItem = await res.json();
+      if (isOther) {
+        persistCustomInstitution(resolvedInstitution);
+        if (created?.id) applyLocationOverride(created.id, resolvedInstitution);
+      }
       setNewName("");
+      setNewCustomInstitution("");
+      if (isOther) setNewInstitution(resolvedInstitution);
       setShowCreate(false);
       await loadLocations();
       if (onAddAuditLog) {
-        const createdInst = normalizeInstitutionName(
-          created.institution_name || institutionNameFromId(created.institution_id),
-        );
+        const createdInst = isOther
+          ? resolvedInstitution
+          : normalizeInstitutionName(
+              created.institution_name || institutionNameFromId(created.institution_id),
+            );
         const { timestamp, dateTime } = nowLocalAuditTimestamps();
         onAddAuditLog({
           id: `AUD-LOC-ADD-${Date.now()}`,
@@ -4676,6 +4740,12 @@ export function AdminLocationsDirectory({
       setErrorMsg("Block/Location name cannot be empty.");
       return;
     }
+    const isOther = editInstitution === "__other__";
+    const resolvedInstitution = isOther ? editCustomInstitution.trim() : editInstitution;
+    if (isOther && !resolvedInstitution) {
+      setErrorMsg("Please enter the new institution name.");
+      return;
+    }
     setSubmitting(true);
     setErrorMsg("");
     try {
@@ -4689,7 +4759,8 @@ export function AdminLocationsDirectory({
         },
         body: JSON.stringify({
           name: cleanName,
-          institution_id: institutionIdFromName(editInstitution),
+          institution_id: institutionIdFromName(resolvedInstitution),
+          institution_name: resolvedInstitution,
           is_active: editActive,
         }),
       });
@@ -4698,6 +4769,11 @@ export function AdminLocationsDirectory({
         setErrorMsg(body?.detail || `Failed to update location (${res.status}).`);
         return;
       }
+      if (isOther) {
+        persistCustomInstitution(resolvedInstitution);
+        applyLocationOverride(editingLoc.id, resolvedInstitution);
+      }
+      setEditCustomInstitution("");
       setEditingLoc(null);
       await loadLocations();
     } catch {
@@ -4721,10 +4797,22 @@ export function AdminLocationsDirectory({
     } catch {}
   };
 
-  const filtered = locations.filter(loc => {
+  const resolvedLocations = useMemo(
+    () =>
+      locations.map(loc => {
+        const overrideInst = customInstOverrides[loc.id];
+        return overrideInst ? { ...loc, institution_name: overrideInst } : loc;
+      }),
+    [locations, customInstOverrides],
+  );
+
+  const filtered = resolvedLocations.filter(loc => {
+    const locInst = customInstOverrides[loc.id]
+      ? loc.institution_name
+      : normalizeInstitutionName(loc.institution_name);
     const matchesInst =
       instFilter === "All Institutions" ||
-      normalizeInstitutionName(loc.institution_name) === instFilter;
+      locInst === instFilter;
     const q = query.trim().toLowerCase();
     const matchesQuery =
       !q ||
@@ -4765,8 +4853,8 @@ export function AdminLocationsDirectory({
             onChange={e => setInstFilter(e.target.value)}
             aria-label="Filter by institution"
           >
-            <option value="All Institutions">All 12 Institutions</option>
-            {CANONICAL_INSTITUTIONS.map(inst => (
+            <option value="All Institutions">All {allInstitutionOptions.length} Institutions</option>
+            {allInstitutionOptions.map(inst => (
               <option key={inst} value={inst}>{inst}</option>
             ))}
           </select>
@@ -4817,13 +4905,30 @@ export function AdminLocationsDirectory({
               <select
                 required
                 value={newInstitution}
-                onChange={e => setNewInstitution(e.target.value)}
+                onChange={e => {
+                  const val = e.target.value;
+                  setNewInstitution(val);
+                  if (val !== "__other__") setNewCustomInstitution("");
+                }}
               >
-                {CANONICAL_INSTITUTIONS.map(inst => (
+                {allInstitutionOptions.map(inst => (
                   <option key={inst} value={inst}>{inst}</option>
                 ))}
+                <option value="__other__">Other (Enter New Institution)</option>
               </select>
             </label>
+            {newInstitution === "__other__" && (
+              <label className="field">
+                <span>New Institution Name <b>*</b></span>
+                <input
+                  required
+                  value={newCustomInstitution}
+                  onChange={e => setNewCustomInstitution(e.target.value)}
+                  placeholder="Enter new institution name"
+                  autoFocus
+                />
+              </label>
+            )}
             <label className="field">
               <span>Block / Location Name <b>*</b></span>
               <input
@@ -4861,12 +4966,33 @@ export function AdminLocationsDirectory({
           <div className="admin-locations-form-grid edit">
             <label className="field">
               <span>Institution <b>*</b></span>
-              <select required value={editInstitution} onChange={e => setEditInstitution(e.target.value)}>
-                {CANONICAL_INSTITUTIONS.map(inst => (
+              <select
+                required
+                value={editInstitution}
+                onChange={e => {
+                  const val = e.target.value;
+                  setEditInstitution(val);
+                  if (val !== "__other__") setEditCustomInstitution("");
+                }}
+              >
+                {allInstitutionOptions.map(inst => (
                   <option key={inst} value={inst}>{inst}</option>
                 ))}
+                <option value="__other__">Other (Enter New Institution)</option>
               </select>
             </label>
+            {editInstitution === "__other__" && (
+              <label className="field">
+                <span>New Institution Name <b>*</b></span>
+                <input
+                  required
+                  value={editCustomInstitution}
+                  onChange={e => setEditCustomInstitution(e.target.value)}
+                  placeholder="Enter new institution name"
+                  autoFocus
+                />
+              </label>
+            )}
             <label className="field">
               <span>Block / Location Name <b>*</b></span>
               <input required value={editName} onChange={e => setEditName(e.target.value)} />

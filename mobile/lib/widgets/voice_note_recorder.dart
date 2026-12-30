@@ -187,8 +187,8 @@ class _VoiceNoteRecorderState extends State<VoiceNoteRecorder> {
       children: [
         Text(
           AppStrings.tr(
-            'Voice Note (Shared with Supervisor & CSO)',
-            'குரல் குறிப்பு (மேற்பார்வையாளர் & CSO உடன் பகிரப்படும்)',
+            'Voice Note',
+            'குரல் குறிப்பு',
           ),
           style: const TextStyle(
             fontSize: 11,

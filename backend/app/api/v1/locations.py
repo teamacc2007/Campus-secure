@@ -70,9 +70,25 @@ def create_location(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(["admin"])),
 ):
-    inst = db.query(Institution).filter(Institution.id == payload.institution_id).first()
+    custom_inst_name = (payload.institution_name or "").strip()
+    inst = None
+    if custom_inst_name:
+        inst = (
+            db.query(Institution)
+            .filter(func.lower(Institution.name) == custom_inst_name.lower())
+            .first()
+        )
+        if not inst:
+            inst = Institution(name=custom_inst_name)
+            db.add(inst)
+            db.flush()
+    elif payload.institution_id is not None:
+        inst = db.query(Institution).filter(Institution.id == payload.institution_id).first()
+
     if not inst:
         raise HTTPException(status_code=400, detail="Selected institution does not exist.")
+
+    effective_inst_id = inst.id
 
     clean_name = payload.name.strip()
     if not clean_name:
@@ -81,7 +97,7 @@ def create_location(
     dup = (
         db.query(CampusLocation)
         .filter(
-            CampusLocation.institution_id == payload.institution_id,
+            CampusLocation.institution_id == effective_inst_id,
             func.lower(CampusLocation.name) == clean_name.lower(),
         )
         .first()
@@ -95,7 +111,7 @@ def create_location(
     loc = CampusLocation(
         name=clean_name,
         category=(payload.category or "Block / Gate").strip() or "Block / Gate",
-        institution_id=payload.institution_id,
+        institution_id=effective_inst_id,
         is_active=payload.is_active,
     )
     db.add(loc)
