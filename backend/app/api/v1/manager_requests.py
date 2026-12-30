@@ -13,6 +13,7 @@ from app.models.audit_log import AuditLog
 from app.schemas.manager_request import (
     ManagerRequestCreate,
     AdminReplyCreate,
+    AdminDecisionCreate,
     ManagerRequestResponse,
 )
 
@@ -72,6 +73,17 @@ def create_manager_request(
     institution = normalize_institution_name(data.institution)
     manager_username = (data.manager_username or "manager").strip()
 
+    extra_meta = data.metadata if isinstance(data.metadata, dict) else {}
+    req_type = str(extra_meta.get("request_type") or "").strip().lower()
+    is_student_change = req_type in ("add_student", "remove_student")
+    initial_status = "Pending Approval" if is_student_change else "Sent"
+
+    merged_meta = {
+        "created_via": "Manager Portal - Institution Students",
+        "manager_role": "Institute Manager",
+        **extra_meta,
+    }
+
     new_request = ManagerRequest(
         request_id=req_id,
         manager_username=manager_username,
@@ -79,22 +91,27 @@ def create_manager_request(
         institution=institution,
         subject=subject,
         message=message,
-        status="Sent",
+        status=initial_status,
         created_at=now,
-        metadata_json={
-            "created_via": "Manager Portal - Institution Students",
-            "manager_role": "Institute Manager",
-        },
+        metadata_json=merged_meta,
     )
     db.add(new_request)
     db.commit()
     db.refresh(new_request)
 
+    notif_title = (
+        "Student Addition Approval Request"
+        if req_type == "add_student"
+        else "Student Removal Approval Request"
+        if req_type == "remove_student"
+        else "Request from Manager"
+    )
+
     # 1. Create Notification for Admin Portal
     admin_notif = Notification(
         recipient_role="admin",
         recipient_username=None,
-        title="Request from Manager",
+        title=notif_title,
         message=f"{manager_name} ({institution}) submitted request: {subject}",
         notification_type="MANAGER_REQUEST",
         reference_id=req_id,
@@ -104,10 +121,11 @@ def create_manager_request(
             "manager_name": manager_name,
             "institution": institution,
             "subject": subject,
+            "request_type": req_type or "general",
             "message_preview": message[:100] + ("..." if len(message) > 100 else ""),
             "full_message": message,
             "created_at": now.isoformat(),
-            "status": "Sent",
+            "status": initial_status,
         },
         created_at=now,
     )
@@ -407,6 +425,139 @@ def reply_to_manager_request(
             },
         ],
     }
+
+
+@router.post("/{request_id}/decision")
+def decide_manager_request(
+    request_id: str,
+    data: AdminDecisionCreate,
+    db: Session = Depends(get_db),
+):
+    req = db.query(ManagerRequest).filter(ManagerRequest.request_id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+
+    decision = (data.decision or "").strip().lower()
+    if decision not in ("approve", "reject"):
+        raise HTTPException(status_code=400, detail="Decision must be 'approve' or 'reject'.")
+
+    reply_msg = (data.reply_message or "").strip()
+    if decision == "reject" and not reply_msg:
+        raise HTTPException(status_code=400, detail="Please provide a reason when rejecting a request.")
+
+    now = datetime.now(timezone.utc)
+    time_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    admin_name = (data.admin_name or "Avery Williams").strip()
+    admin_username = (data.admin_username or "admin").strip()
+
+    new_status = "Approved" if decision == "approve" else "Rejected"
+    req.status = new_status
+    req.admin_name = admin_name
+    req.admin_username = admin_username
+    req.replied_at = now
+    req.reply_message = reply_msg or (
+        "Approved by Super admin. Institute Manager may now complete this student action."
+        if decision == "approve"
+        else "Rejected by Super admin."
+    )
+
+    meta = dict(req.metadata_json or {})
+    meta["decision"] = decision
+    meta["decided_at"] = now.isoformat()
+    meta["decided_by"] = admin_name
+    req.metadata_json = meta
+
+    notif = (
+        db.query(Notification)
+        .filter(Notification.reference_id == request_id, Notification.recipient_role == "admin")
+        .first()
+    )
+    if notif:
+        notif.is_read = True
+
+    manager_notif = Notification(
+        recipient_role="manager",
+        recipient_username=req.manager_username,
+        title=f"Request {new_status} by Admin",
+        message=f"Admin {admin_name} {new_status.lower()} request {req.request_id} ({req.subject}).",
+        notification_type="ADMIN_REPLY",
+        reference_id=req.request_id,
+        is_read=False,
+        metadata_json={
+            "request_id": req.request_id,
+            "subject": req.subject,
+            "status": new_status,
+            "admin_name": admin_name,
+            "reply_message": req.reply_message,
+            "replied_at": now.isoformat(),
+            "request_type": meta.get("request_type", "general"),
+        },
+        created_at=now,
+    )
+    db.add(manager_notif)
+
+    audit_action = "Student Change Request Approved" if decision == "approve" else "Student Change Request Rejected"
+    audit_entry = AuditLog(
+        actor_username=admin_username,
+        actor_role="Super admin",
+        action=audit_action,
+        target_type="ManagerRequest",
+        target_id=req.request_id,
+        details={
+            "request_id": req.request_id,
+            "subject": req.subject,
+            "admin_name": admin_name,
+            "manager_name": req.manager_name,
+            "institution": req.institution,
+            "action_details": f"{admin_name} {new_status.lower()} request {req.request_id} ({req.subject})",
+            "comments": req.reply_message,
+        },
+        timestamp=now,
+    )
+    db.add(audit_entry)
+    db.commit()
+    db.refresh(req)
+
+    return {
+        "success": True,
+        "message": f"Request {new_status.lower()} successfully.",
+        "request": to_response_dict(req),
+        "audit_logs": [
+            {
+                "id": f"AUD-DEC-{req.id}-{int(now.timestamp())}",
+                "requestId": req.request_id,
+                "timestamp": time_str,
+                "dateTime": now.isoformat(),
+                "editedBy": admin_name,
+                "editorRole": "Super admin",
+                "action": audit_action,
+                "institution": req.institution,
+                "actionDetails": f"{admin_name} {new_status.lower()} request {req.request_id} ({req.subject})",
+                "comments": req.reply_message,
+            },
+        ],
+    }
+
+
+@router.post("/{request_id}/complete")
+def complete_manager_request(
+    request_id: str,
+    db: Session = Depends(get_db),
+):
+    req = db.query(ManagerRequest).filter(ManagerRequest.request_id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    if req.status != "Approved":
+        raise HTTPException(status_code=400, detail="Only approved requests can be marked completed.")
+
+    now = datetime.now(timezone.utc)
+    req.status = "Completed"
+    meta = dict(req.metadata_json or {})
+    meta["completed_at"] = now.isoformat()
+    req.metadata_json = meta
+    db.commit()
+    db.refresh(req)
+    return {"success": True, "request": to_response_dict(req)}
 
 
 @router.get("/audit-logs/all")

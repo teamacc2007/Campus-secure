@@ -19,10 +19,12 @@ from app.services.student_service import (
     search_students,
     create_student,
     update_student_record,
+    delete_student_by_register_number,
     bulk_import_students_with_training,
     get_student_accommodation,
     update_student_accommodation,
 )
+from app.models.manager_request import ManagerRequest
 from app.api.deps import get_current_user, get_current_user_optional
 from app.api.v1.admin_settings import (
     DEFAULT_MANAGER_EDIT_PERMISSIONS,
@@ -173,22 +175,83 @@ def get_student_by_register_endpoint(
     return student
 
 
+def _find_approved_student_request(
+    db: Session,
+    request_type: str,
+    register_number: str,
+    approval_request_id: Optional[str] = None,
+) -> Optional[ManagerRequest]:
+    target_reg = register_number.strip().upper()
+    q = db.query(ManagerRequest).filter(ManagerRequest.status == "Approved")
+    if approval_request_id:
+        q = q.filter(ManagerRequest.request_id == approval_request_id.strip())
+    for req in q.order_by(ManagerRequest.id.desc()).all():
+        meta = req.metadata_json or {}
+        if str(meta.get("request_type") or "").strip().lower() != request_type:
+            continue
+        student_data = meta.get("student_data") or {}
+        req_reg = str(student_data.get("registerNumber") or student_data.get("register_number") or meta.get("register_number") or "").strip().upper()
+        if req_reg == target_reg:
+            return req
+    return None
+
+
 @router.post("/", response_model=StudentOut)
 def create_student_endpoint(
     student_in: StudentCreate,
+    approval_request_id: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     _forbid_cso(current_user)
     if current_user and current_user.role in ("security", "staff"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to enroll students.")
+    approved_req: Optional[ManagerRequest] = None
+    if current_user and current_user.role == "manager":
+        approved_req = _find_approved_student_request(db, "add_student", student_in.register_number, approval_request_id)
+        if not approved_req:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin approval is required before an Institute Manager can add a student.",
+            )
     existing = get_student_by_register_number(db, student_in.register_number)
     if existing:
         raise HTTPException(status_code=400, detail="Student register number already exists.")
     try:
-        return create_student(db, student_in)
+        created = create_student(db, student_in)
+        if approved_req:
+            approved_req.status = "Completed"
+            db.commit()
+        return created
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+
+@router.delete("/{register_number}")
+def delete_student_endpoint(
+    register_number: str,
+    approval_request_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    _forbid_cso(current_user)
+    if current_user and current_user.role in ("security", "staff"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to remove students.")
+    approved_req: Optional[ManagerRequest] = None
+    if current_user and current_user.role == "manager":
+        approved_req = _find_approved_student_request(db, "remove_student", register_number, approval_request_id)
+        if not approved_req:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin approval is required before an Institute Manager can remove a student.",
+            )
+    deleted = delete_student_by_register_number(db, register_number)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
+    if approved_req:
+        approved_req.status = "Completed"
+        db.commit()
+    return {"success": True, "deleted": deleted}
 
 
 @router.put("/{register_number}", response_model=StudentOut)

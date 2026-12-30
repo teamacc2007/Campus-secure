@@ -678,3 +678,20 @@ def bulk_import_students_with_training(
         "errors": errors,
     }
 
+
+def delete_student_by_register_number(db: Session, register_number: str) -> Optional[Dict[str, Any]]:
+    student = get_student_by_register_number(db, register_number)
+    if not student:
+        return None
+    snapshot = {
+        "id": student.id,
+        "register_number": student.register_number,
+        "name": student.name,
+        "department": student.department,
+        "institution_id": student.institution_id,
+    }
+    db.query(AccommodationHistory).filter(AccommodationHistory.student_id == student.id).delete()
+    db.delete(student)
+    db.commit()
+    return snapshot
+

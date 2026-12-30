@@ -8,10 +8,18 @@ class ManagerRequestCreate(BaseModel):
     manager_name: Optional[str] = "Priya Raman"
     manager_username: Optional[str] = "manager"
     institution: Optional[str] = "Faculty of Engineering and Technology"
+    metadata: Optional[Dict[str, Any]] = None
 
 
 class AdminReplyCreate(BaseModel):
     reply_message: str = Field(..., min_length=1, max_length=500)
+    admin_name: Optional[str] = "Avery Williams"
+    admin_username: Optional[str] = "admin"
+
+
+class AdminDecisionCreate(BaseModel):
+    decision: str = Field(..., pattern="^(approve|reject)$")
+    reply_message: Optional[str] = Field("", max_length=500)
     admin_name: Optional[str] = "Avery Williams"
     admin_username: Optional[str] = "admin"
 

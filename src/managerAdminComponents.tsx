@@ -7,6 +7,15 @@ import { LiveCameraCapture } from "./voiceToText";
 import { getPhotoDeviationClass } from "./photoTheme";
 import { nowLocalAuditTimestamps } from "./timeUtils";
 import {
+  APPROVAL_PANEL_EVENT,
+  fetchAllManagerRequests,
+  isStudentChangeRequest,
+  markStudentChangeRequestCompleted,
+  submitStudentChangeRequest,
+  subscribeStudentChangeRequests,
+  type StudentChangeRequestRecord,
+} from "./studentChangeRequests";
+import {
   CANONICAL_INSTITUTIONS,
   DEFAULT_INSTITUTION,
   INSTITUTION_BLOCKS,
@@ -75,6 +84,10 @@ export type AuditLogItem = {
   editorRole: "Institute Manager" | "Super admin" | "Campus Supervisor" | "CSO" | "Student Welfare" | "System";
   action:
     | "Student Added"
+    | "Student Added (Approved)"
+    | "Student Removed (Approved)"
+    | "Student Change Request Approved"
+    | "Student Change Request Rejected"
     | "Student Details Updated"
     | "Accommodation Updated"
     | "Bulk Students Imported"
@@ -298,14 +311,19 @@ export function computeClassCode(dept: string, yr: string, sec: string, reg?: st
 export function ManualAddStudent({
   go,
   onAddStudent,
+  onAddAuditLog,
   editorName = "Dr. M. Senthil",
   editorRole = "Institute Manager",
+  requireAdminApproval,
 }: {
   go: (screen: Screen) => void;
-  onAddStudent: (student: StudentMatch, auditLog: AuditLogItem) => Promise<StudentMatch | void> | void;
+  onAddStudent: (student: StudentMatch, auditLog: AuditLogItem, approvalRequestId?: string) => Promise<StudentMatch | void> | void;
+  onAddAuditLog?: (log: AuditLogItem) => void;
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
+  requireAdminApproval?: boolean;
 }) {
+  const needsApproval = requireAdminApproval ?? editorRole === "Institute Manager";
   const [name, setName] = useState("");
   const [registerNumber, setRegisterNumber] = useState("");
   const [institute, setInstitute] = useState<string>(DEFAULT_INSTITUTION);
@@ -339,6 +357,7 @@ export function ManualAddStudent({
   const [trainingStep, setTrainingStep] = useState(0);
   const [enrollmentError, setEnrollmentError] = useState<string | null>(null);
   const [createdStudent, setCreatedStudent] = useState<StudentMatch | null>(null);
+  const [submittedRequestId, setSubmittedRequestId] = useState<string | null>(null);
 
   const classCode = computeClassCode(department, year, section, registerNumber);
 
@@ -445,6 +464,26 @@ export function ManualAddStudent({
         ],
       };
 
+      if (needsApproval) {
+        const { request: reqRecord, auditLogs } = await submitStudentChangeRequest({
+          requestType: "add_student",
+          managerName: editorName,
+          managerUsername: "manager",
+          institution: DEFAULT_INSTITUTION,
+          studentData: newStudent,
+          reason: enrollmentComment.trim() || `Requesting approval to add ${newStudent.name} (${newStudent.registerNumber}) to ${DEFAULT_INSTITUTION}.`,
+        });
+        if (onAddAuditLog) {
+          auditLogs.forEach((l: AuditLogItem) => onAddAuditLog(l));
+        }
+        window.clearTimeout(stepTimer1);
+        setTrainingStep(3);
+        setTraining(false);
+        setSubmittedRequestId(reqRecord.request_id);
+        setCreatedStudent(newStudent);
+        return;
+      }
+
       const persisted = await onAddStudent(newStudent, auditLog);
       window.clearTimeout(stepTimer1);
       setTrainingStep(3);
@@ -457,6 +496,66 @@ export function ManualAddStudent({
       setEnrollmentError(err?.message || "Failed to enroll student biometrics. Please check the photo and try again.");
     }
   };
+
+  if (createdStudent && submittedRequestId) {
+    return (
+      <>
+        <div className="top-bar">
+          <button className="top-bar-back" onClick={() => go("manager-students")}>
+            <ChevronRight style={{ transform: "rotate(180deg)" }} size={20} />
+          </button>
+          <div>
+            <h1>Request Sent to Admin</h1>
+            <p>Awaiting Super Admin Approval</p>
+          </div>
+        </div>
+        <div className="page-content">
+          <div className="success-page" style={{ paddingTop: "20px" }}>
+            <div className="success-symbol" style={{ backgroundColor: "#fef3c7", color: "#d97706" }}>
+              <Clock3 size={38} />
+            </div>
+            <div className="status amber">PENDING ADMIN APPROVAL</div>
+            <h1 style={{ marginTop: "12px" }}>{createdStudent.name}</h1>
+            <p>
+              {createdStudent.registerNumber} · Request ID: <strong>{submittedRequestId}</strong>
+            </p>
+            <p style={{ maxWidth: "460px", margin: "8px auto 0", color: "#475569", fontSize: "13px", lineHeight: 1.5 }}>
+              This student has <strong>not</strong> been added yet. Once Super admin approves your request in Alerts → Requests, you can complete adding the student from the Student Directory.
+            </p>
+            <section className="success-receipt" style={{ textAlign: "left", marginTop: "16px" }}>
+              <div><span>Request Type</span><strong>Add Student</strong></div>
+              <div><span>Class Code</span><strong>{createdStudent.classCode}</strong></div>
+              <div><span>Department</span><strong>{createdStudent.department}</strong></div>
+              <div><span>Institution</span><strong>{createdStudent.institute}</strong></div>
+              <div><span>Accommodation</span><strong>{createdStudent.accommodationType}</strong></div>
+              <div><span>Approval Status</span><strong>Pending Admin Approval</strong></div>
+            </section>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%", marginTop: "16px" }}>
+              <button className="btn primary" onClick={() => go("manager-students")}>
+                Back to Student Directory
+              </button>
+              <button
+                className="btn secondary"
+                onClick={() => {
+                  setCreatedStudent(null);
+                  setSubmittedRequestId(null);
+                  setName("");
+                  setRegisterNumber("");
+                  setPhotoUrl(null);
+                  setLocalAddress("");
+                  setPermanentAddress("");
+                  setSameAsLocalAddress(false);
+                  setEnrollmentComment("");
+                }}
+              >
+                <Plus size={17} /> Submit another request
+              </button>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
 
   if (createdStudent) {
     return (
@@ -930,7 +1029,15 @@ export function ManualAddStudent({
         )}
 
         <button type="submit" className="btn primary" disabled={training} style={{ marginTop: "14px" }}>
-          <ShieldCheck size={18} /> {training ? "Training Model..." : "Enroll Student"}
+          {needsApproval ? (
+            <>
+              <Send size={18} /> {training ? "Sending Request..." : "Request Admin Approval"}
+            </>
+          ) : (
+            <>
+              <ShieldCheck size={18} /> {training ? "Training Model..." : "Enroll Student"}
+            </>
+          )}
         </button>
       </form>
     </div>
@@ -962,6 +1069,8 @@ export function ManagerStudentDirectory({
   go,
   students,
   onUpdateStudent,
+  onAddStudent,
+  onRemoveStudent,
   permissions,
   editorName = "Dr. M. Senthil",
   editorRole = "Institute Manager",
@@ -971,6 +1080,8 @@ export function ManagerStudentDirectory({
   go: (screen: Screen) => void;
   students: StudentMatch[];
   onUpdateStudent: (student: StudentMatch, auditLog: AuditLogItem) => void;
+  onAddStudent?: (student: StudentMatch, auditLog: AuditLogItem, approvalRequestId?: string) => Promise<StudentMatch | void> | void;
+  onRemoveStudent?: (registerNumber: string, auditLog: AuditLogItem, approvalRequestId?: string) => Promise<void> | void;
   permissions: ManagerEditPermissions;
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
@@ -978,6 +1089,7 @@ export function ManagerStudentDirectory({
   allowAddStudent?: boolean;
 }) {
   const canAddStudent = allowAddStudent ?? editorRole !== "CSO";
+  const isManagerRole = editorRole === "Institute Manager";
   const isCsoAllInstitutions = editorRole === "CSO";
   const [query, setQuery] = useState("");
   const [institutionFilter, setInstitutionFilter] = useState("All");
@@ -985,6 +1097,60 @@ export function ManagerStudentDirectory({
   const [yearFilter, setYearFilter] = useState("All");
   const [editingStudent, setEditingStudent] = useState<StudentMatch | null>(null);
   const [dbStudents, setDbStudents] = useState<StudentMatch[]>([]);
+
+  // Student Add/Remove Approval Requests State (Manager)
+  const [changeRequests, setChangeRequests] = useState<StudentChangeRequestRecord[]>([]);
+  const [showRequestsPanel, setShowRequestsPanel] = useState(false);
+  const [removingStudent, setRemovingStudent] = useState<StudentMatch | null>(null);
+  const [removeReason, setRemoveReason] = useState("");
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [isSubmittingRemove, setIsSubmittingRemove] = useState(false);
+  const [executingRequestId, setExecutingRequestId] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<{ tone: "green" | "amber" | "red"; text: string } | null>(null);
+
+  const loadChangeRequests = async () => {
+    if (!isManagerRole) return;
+    const all = await fetchAllManagerRequests("manager");
+    setChangeRequests(all.filter(isStudentChangeRequest));
+  };
+
+  useEffect(() => {
+    if (!isManagerRole) return;
+    loadChangeRequests();
+    const unsub = subscribeStudentChangeRequests(() => {
+      loadChangeRequests();
+    });
+    const onTogglePanel = () => {
+      setShowRequestsPanel(v => !v);
+      loadChangeRequests();
+    };
+    window.addEventListener(APPROVAL_PANEL_EVENT, onTogglePanel);
+    return () => {
+      unsub();
+      window.removeEventListener(APPROVAL_PANEL_EVENT, onTogglePanel);
+    };
+  }, [isManagerRole]);
+
+  const activeRemovalByReg = useMemo(() => {
+    const map = new Map<string, StudentChangeRequestRecord>();
+    for (const req of changeRequests) {
+      if (req.metadata?.request_type !== "remove_student") continue;
+      if (req.status === "Pending Approval" || req.status === "Sent" || req.status === "Viewed" || req.status === "Approved") {
+        const reg = String(req.metadata?.register_number || "").trim().toUpperCase();
+        if (reg && !map.has(reg)) map.set(reg, req);
+      }
+    }
+    return map;
+  }, [changeRequests]);
+
+  const pendingCount = useMemo(
+    () => changeRequests.filter(r => r.status === "Pending Approval" || r.status === "Sent" || r.status === "Viewed").length,
+    [changeRequests],
+  );
+  const approvedCount = useMemo(
+    () => changeRequests.filter(r => r.status === "Approved").length,
+    [changeRequests],
+  );
 
   // Send Request to Admin Modal State
   const [showSendRequest, setShowSendRequest] = useState(false);
@@ -1305,23 +1471,119 @@ export function ManagerStudentDirectory({
     }
   };
 
+  const handleSubmitRemoveRequest = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!removingStudent || isSubmittingRemove) return;
+    const trimmed = removeReason.trim();
+    if (!trimmed) {
+      setRemoveError("Please provide a reason for removing this student.");
+      return;
+    }
+    setIsSubmittingRemove(true);
+    setRemoveError(null);
+    try {
+      const { request: reqRecord, auditLogs } = await submitStudentChangeRequest({
+        requestType: "remove_student",
+        managerName: editorName,
+        managerUsername: "manager",
+        institution: normalizeInstitutionName(removingStudent.institute),
+        studentData: removingStudent,
+        reason: trimmed,
+      });
+      if (onAddAuditLog) {
+        auditLogs.forEach((log: AuditLogItem) => onAddAuditLog(log));
+      }
+      setActionBanner({
+        tone: "amber",
+        text: `Removal request ${reqRecord.request_id} for ${removingStudent.name} (${removingStudent.registerNumber}) sent to Super admin for approval.`,
+      });
+      setRemovingStudent(null);
+      setRemoveReason("");
+      await loadChangeRequests();
+      setShowRequestsPanel(true);
+    } catch (err: any) {
+      setRemoveError(err?.message || "Could not submit removal request.");
+    } finally {
+      setIsSubmittingRemove(false);
+    }
+  };
+
+  const handleExecuteApprovedRequest = async (req: StudentChangeRequestRecord) => {
+    if (req.status !== "Approved" || executingRequestId) return;
+    setExecutingRequestId(req.request_id);
+    setActionBanner(null);
+    const reqType = req.metadata?.request_type;
+    const regNo = String(req.metadata?.register_number || req.metadata?.student_data?.registerNumber || "").trim().toUpperCase();
+    const { timestamp: timeStr, dateTime: isoDateTime } = nowLocalAuditTimestamps();
+
+    try {
+      if (reqType === "add_student") {
+        const studentPayload = req.metadata?.student_data as StudentMatch | undefined;
+        if (!studentPayload || !studentPayload.registerNumber) {
+          throw new Error("Student details are missing from this request.");
+        }
+        const auditLog: AuditLogItem = {
+          id: `AUD-ADD-APR-${Date.now()}`,
+          timestamp: timeStr,
+          dateTime: isoDateTime,
+          editedBy: editorName,
+          editorRole,
+          action: "Student Added (Approved)",
+          institution: normalizeInstitutionName(studentPayload.institute || DEFAULT_INSTITUTION),
+          block: "Main Campus",
+          actionDetails: `Added ${studentPayload.name} (${studentPayload.registerNumber}) after Admin approval (${req.request_id})`,
+          comments: req.reply_message || "Executed after Super admin approval.",
+        };
+        if (onAddStudent) {
+          await onAddStudent(studentPayload, auditLog, req.request_id);
+        }
+        setDbStudents(prev => [
+          studentPayload,
+          ...prev.filter(s => s.registerNumber.toUpperCase() !== studentPayload.registerNumber.toUpperCase()),
+        ]);
+        await markStudentChangeRequestCompleted(req.request_id);
+        setActionBanner({
+          tone: "green",
+          text: `${studentPayload.name} (${studentPayload.registerNumber}) has been added to the Student Directory.`,
+        });
+      } else if (reqType === "remove_student") {
+        const studentName = req.metadata?.student_name || regNo;
+        const auditLog: AuditLogItem = {
+          id: `AUD-REM-APR-${Date.now()}`,
+          timestamp: timeStr,
+          dateTime: isoDateTime,
+          editedBy: editorName,
+          editorRole,
+          action: "Student Removed (Approved)",
+          institution: normalizeInstitutionName(req.institution || DEFAULT_INSTITUTION),
+          block: "Main Campus",
+          actionDetails: `Removed ${studentName} (${regNo}) after Admin approval (${req.request_id})`,
+          comments: req.reply_message || req.message || "Executed after Super admin approval.",
+        };
+        if (onRemoveStudent) {
+          await onRemoveStudent(regNo, auditLog, req.request_id);
+        }
+        setDbStudents(prev => prev.filter(s => s.registerNumber.toUpperCase() !== regNo));
+        await markStudentChangeRequestCompleted(req.request_id);
+        setActionBanner({
+          tone: "green",
+          text: `${studentName} (${regNo}) has been removed from the Student Directory.`,
+        });
+      }
+      await loadChangeRequests();
+    } catch (err: any) {
+      setActionBanner({
+        tone: "red",
+        text: err?.message || "Failed to complete approved action.",
+      });
+    } finally {
+      setExecutingRequestId(null);
+    }
+  };
+
   return (
     <div className="page-content cso-web-page">
       <div className="manager-page-actions-bar">
-        <button
-          type="button"
-          className="cso-bulk-toggle-btn"
-          onClick={() => {
-            setShowSendRequest(true);
-            setRequestError(null);
-            setRequestSuccess(null);
-          }}
-          title="Send Request to Admin"
-          aria-label="Send Request to Admin"
-        >
-          <Send size={14} />
-          <span>Send Request to Admin</span>
-        </button>
         {canAddStudent && (
           <button
             type="button"
@@ -1334,6 +1596,177 @@ export function ManagerStudentDirectory({
           </button>
         )}
       </div>
+
+      {actionBanner && (
+        <div
+          style={{
+            marginBottom: "12px",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            fontSize: "13px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            backgroundColor:
+              actionBanner.tone === "green"
+                ? "#ecfdf5"
+                : actionBanner.tone === "red"
+                ? "#fef2f2"
+                : "#fffbeb",
+            color:
+              actionBanner.tone === "green"
+                ? "#065f46"
+                : actionBanner.tone === "red"
+                ? "#991b1b"
+                : "#92400e",
+            border: `1px solid ${
+              actionBanner.tone === "green"
+                ? "#a7f3d0"
+                : actionBanner.tone === "red"
+                ? "#fecaca"
+                : "#fde68a"
+            }`,
+          }}
+        >
+          <span>{actionBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionBanner(null)}
+            style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit" }}
+            aria-label="Dismiss"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
+      {isManagerRole && (showRequestsPanel || approvedCount > 0) && changeRequests.length > 0 && (
+        <section
+          className="cso-web-filter-card"
+          style={{ marginBottom: "12px", padding: "14px 16px" }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px", gap: "8px" }}>
+            <div>
+              <strong style={{ fontSize: "13px", color: "#0f172a" }}>Student Add / Remove Approval Requests</strong>
+              <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                Admin approval is required before adding or removing students.
+              </div>
+            </div>
+            <button
+              type="button"
+              className="cso-bulk-toggle-btn"
+              style={{ padding: "4px 10px", fontSize: "11.5px" }}
+              onClick={() => setShowRequestsPanel(false)}
+            >
+              Hide
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {changeRequests.slice(0, 10).map(req => {
+              const isAdd = req.metadata?.request_type === "add_student";
+              const isApproved = req.status === "Approved";
+              const isRejected = req.status === "Rejected";
+              const isCompleted = req.status === "Completed";
+              const badgeBg = isCompleted
+                ? "#e0f2fe"
+                : isApproved
+                ? "#dcfce7"
+                : isRejected
+                ? "#fee2e2"
+                : "#fef3c7";
+              const badgeColor = isCompleted
+                ? "#0369a1"
+                : isApproved
+                ? "#15803d"
+                : isRejected
+                ? "#b91c1c"
+                : "#b45309";
+              return (
+                <div
+                  key={req.request_id}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                    padding: "10px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid #e2e8f0",
+                    backgroundColor: "#f8fafc",
+                  }}
+                >
+                  <div style={{ minWidth: "220px", flex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <span
+                        style={{
+                          fontSize: "10.5px",
+                          fontWeight: 700,
+                          textTransform: "uppercase",
+                          padding: "2px 7px",
+                          borderRadius: "999px",
+                          backgroundColor: isAdd ? "#dbeafe" : "#fce7f3",
+                          color: isAdd ? "#1d4ed8" : "#be185d",
+                        }}
+                      >
+                        {isAdd ? "Add Student" : "Remove Student"}
+                      </span>
+                      <strong style={{ fontSize: "13px", color: "#0f172a" }}>
+                        {req.metadata?.student_name || req.subject}
+                        {req.metadata?.register_number ? ` (${req.metadata.register_number})` : ""}
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: "10.5px",
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          backgroundColor: badgeBg,
+                          color: badgeColor,
+                        }}
+                      >
+                        {req.status}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "3px" }}>
+                      {req.request_id} · Reason: {req.message}
+                    </div>
+                    {req.reply_message && (isApproved || isRejected || isCompleted) && (
+                      <div style={{ fontSize: "11.5px", color: isRejected ? "#991b1b" : "#166534", marginTop: "3px" }}>
+                        <strong>Admin:</strong> {req.reply_message}
+                      </div>
+                    )}
+                  </div>
+                  {isApproved && (
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={executingRequestId === req.request_id}
+                      style={{
+                        width: "auto",
+                        minHeight: "34px",
+                        padding: "0 14px",
+                        fontSize: "12px",
+                        borderRadius: "8px",
+                        backgroundColor: isAdd ? "#16a34a" : "#dc2626",
+                        borderColor: isAdd ? "#16a34a" : "#dc2626",
+                      }}
+                      onClick={() => handleExecuteApprovedRequest(req)}
+                    >
+                      {executingRequestId === req.request_id
+                        ? "Processing..."
+                        : isAdd
+                        ? "Complete & Add Student"
+                        : "Confirm & Remove Student"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <section className="filter-panel cso-web-filter-card">
         <div className={`manager-students-filter-row ${isCsoAllInstitutions ? "with-inst" : ""}`}>
@@ -1498,7 +1931,7 @@ export function ManagerStudentDirectory({
                 <th style={{ minWidth: "130px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Accommodation
                 </th>
-                <th style={{ width: "90px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ minWidth: "155px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Action
                 </th>
               </tr>
@@ -1642,26 +2075,104 @@ export function ManagerStudentDirectory({
                         </span>
                       </td>
                       <td style={{ textAlign: "center", padding: "8px 12px", whiteSpace: "nowrap" }}>
-                        <button
-                          type="button"
-                          className="btn secondary"
-                          style={{
-                            width: "auto",
-                            minHeight: "32px",
-                            padding: "4px 10px",
-                            fontSize: "12px",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            borderRadius: "8px",
-                            cursor: "pointer",
-                          }}
-                          onClick={() => startEdit(student)}
-                          title={`Edit ${student.name}`}
-                        >
-                          <Edit2 size={12} />
-                          <span>Edit</span>
-                        </button>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              width: "auto",
+                              minHeight: "32px",
+                              padding: "4px 10px",
+                              fontSize: "12px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              borderRadius: "8px",
+                              cursor: "pointer",
+                            }}
+                            onClick={() => startEdit(student)}
+                            title={`Edit ${student.name}`}
+                          >
+                            <Edit2 size={12} />
+                            <span>Edit</span>
+                          </button>
+                          {isManagerRole && (() => {
+                            const activeReq = activeRemovalByReg.get(student.registerNumber.toUpperCase());
+                            if (activeReq && activeReq.status === "Approved") {
+                              return (
+                                <button
+                                  type="button"
+                                  className="btn primary"
+                                  disabled={executingRequestId === activeReq.request_id}
+                                  style={{
+                                    width: "auto",
+                                    minHeight: "32px",
+                                    padding: "4px 10px",
+                                    fontSize: "12px",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                    borderRadius: "8px",
+                                    backgroundColor: "#dc2626",
+                                    borderColor: "#dc2626",
+                                    cursor: "pointer",
+                                  }}
+                                  onClick={() => handleExecuteApprovedRequest(activeReq)}
+                                  title="Admin approved — click to remove student"
+                                >
+                                  <Trash2 size={12} />
+                                  <span>{executingRequestId === activeReq.request_id ? "..." : "Confirm Remove"}</span>
+                                </button>
+                              );
+                            }
+                            if (activeReq) {
+                              return (
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 700,
+                                    color: "#b45309",
+                                    backgroundColor: "#fef3c7",
+                                    padding: "4px 8px",
+                                    borderRadius: "8px",
+                                  }}
+                                  title={`Removal request ${activeReq.request_id} is awaiting Admin approval`}
+                                >
+                                  Pending
+                                </span>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  width: "auto",
+                                  minHeight: "32px",
+                                  padding: "4px 10px",
+                                  fontSize: "12px",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  borderRadius: "8px",
+                                  color: "#b91c1c",
+                                  borderColor: "#fecaca",
+                                  backgroundColor: "#fef2f2",
+                                  cursor: "pointer",
+                                }}
+                                onClick={() => {
+                                  setRemovingStudent(student);
+                                  setRemoveReason("");
+                                  setRemoveError(null);
+                                }}
+                                title={`Request removal of ${student.name}`}
+                              >
+                                <Trash2 size={12} />
+                                <span>Remove</span>
+                              </button>
+                            );
+                          })()}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1954,6 +2465,97 @@ export function ManagerStudentDirectory({
                   </button>
                   <button type="submit" className="btn primary" style={{ width: "auto", padding: "0 20px" }}>
                     Save Student Changes
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* REQUEST STUDENT REMOVAL MODAL */}
+        {removingStudent && (
+          <div className="audit-modal-overlay" onClick={() => { if (!isSubmittingRemove) setRemovingStudent(null); }}>
+            <div className="audit-modal-content request-modal-content" onClick={e => e.stopPropagation()}>
+              <div className="audit-modal-head">
+                <div>
+                  <span style={{ fontSize: "11px", color: "#dc2626", fontWeight: "700", letterSpacing: "0.5px" }}>ADMIN APPROVAL REQUIRED</span>
+                  <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>Request Student Removal</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { if (!isSubmittingRemove) setRemovingStudent(null); }}
+                  className="icon-btn"
+                  disabled={isSubmittingRemove}
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <form onSubmit={handleSubmitRemoveRequest} className="form-stack guard-form" style={{ padding: "4px 0" }}>
+                <div style={{
+                  backgroundColor: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  borderRadius: "8px",
+                  padding: "10px 12px",
+                  fontSize: "12.5px",
+                  color: "#7f1d1d",
+                  lineHeight: 1.5,
+                }}>
+                  <div><strong>Student:</strong> {removingStudent.name} ({removingStudent.registerNumber})</div>
+                  <div><strong>Department:</strong> {removingStudent.department} · {normalizeYear(removingStudent.year)}</div>
+                  <div style={{ marginTop: "4px", fontSize: "11.5px" }}>
+                    The student will <strong>not</strong> be removed until Super admin approves this request.
+                  </div>
+                </div>
+                <label className="field" style={{ marginTop: "6px" }}>
+                  <span>Reason for Removal <b>*</b></span>
+                  <textarea
+                    rows={4}
+                    maxLength={500}
+                    required
+                    value={removeReason}
+                    disabled={isSubmittingRemove}
+                    onChange={e => {
+                      setRemoveReason(e.target.value);
+                      if (removeError) setRemoveError(null);
+                    }}
+                    placeholder="Enter the reason for requesting removal (e.g. Discontinued, Transferred, Graduated)..."
+                  />
+                </label>
+                {removeError && (
+                  <div style={{
+                    backgroundColor: "#fef2f2",
+                    color: "#b91c1c",
+                    padding: "8px 12px",
+                    borderRadius: "6px",
+                    fontSize: "12px",
+                    border: "1px solid #fecaca",
+                  }}>
+                    {removeError}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: "10px", marginTop: "12px", justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{ width: "auto", padding: "0 18px" }}
+                    disabled={isSubmittingRemove}
+                    onClick={() => setRemovingStudent(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn primary"
+                    disabled={isSubmittingRemove || !removeReason.trim()}
+                    style={{
+                      width: "auto",
+                      padding: "0 20px",
+                      backgroundColor: "#dc2626",
+                      borderColor: "#dc2626",
+                    }}
+                  >
+                    {isSubmittingRemove ? "Sending Request..." : "Send Removal Request"}
                   </button>
                 </div>
               </form>

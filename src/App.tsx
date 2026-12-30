@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import * as XLSX from "xlsx";
 import { API_BASE_URL } from "./apiConfig";
+import {
+  decideStudentChangeRequest,
+  fetchAllManagerRequests,
+  getStudentChangeRequestLabel,
+  isStudentChangeRequest,
+  subscribeStudentChangeRequests,
+} from "./studentChangeRequests";
 import { getInitialLocalSession, getOrCreateDeviceId, getStoredSession, saveSession, clearSession, type StoredSession } from "./authSession";
 import { getPhotoDeviationClass, getPhotoDeviationLabel, resolvePhotoDeviationCategory } from "./photoTheme";
 import { saveOrShareBlob } from "./mobileDownloads";
@@ -9430,6 +9437,7 @@ function Alerts({
   const [replyError, setReplyError] = useState<string | null>(null);
   const [replySuccess, setReplySuccess] = useState<string | null>(null);
   const [isReplying, setIsReplying] = useState(false);
+  const [showRejectReason, setShowRejectReason] = useState(false);
 
   const loadReports = () => {
     if (isReportPortal) {
@@ -9468,12 +9476,7 @@ function Alerts({
 
   const fetchRequests = () => {
     if (role === "admin" || role === "manager") {
-      const url =
-        role === "manager"
-          ? `${API_BASE_URL}/api/v1/manager-requests/?manager_username=manager`
-          : `${API_BASE_URL}/api/v1/manager-requests/`;
-      fetch(url)
-        .then(res => (res.ok ? res.json() : []))
+      fetchAllManagerRequests(role === "manager" ? "manager" : undefined)
         .then(data => {
           if (Array.isArray(data)) {
             setRequestsList(data);
@@ -9486,13 +9489,55 @@ function Alerts({
   useEffect(() => {
     fetchRequests();
     loadReports();
+    const unsub = subscribeStudentChangeRequests(() => {
+      fetchRequests();
+    });
+    return unsub;
   }, [role, csoInstitution]);
+
+  const handleDecision = async (decision: "approve" | "reject") => {
+    if (!selectedRequest || isReplying) return;
+    const trimmed = replyMessage.trim();
+    if (decision === "reject" && !trimmed) {
+      setReplyError("Please enter a reason before rejecting this request.");
+      return;
+    }
+    setIsReplying(true);
+    setReplyError(null);
+    setReplySuccess(null);
+    try {
+      const { request: updatedReq, auditLogs } = await decideStudentChangeRequest({
+        request: selectedRequest,
+        decision,
+        replyMessage: trimmed,
+        adminName: "A. Balaji",
+        adminUsername: "admin",
+      });
+      setSelectedRequest(updatedReq);
+      setRequestsList(prev => prev.map(r => (r.request_id === updatedReq.request_id ? updatedReq : r)));
+      if (Array.isArray(auditLogs) && onAddAuditLog) {
+        auditLogs.forEach((log: AuditLogItem) => onAddAuditLog(log));
+      }
+      setReplyMessage("");
+      setShowRejectReason(false);
+      setReplySuccess(
+        decision === "approve"
+          ? "Request approved. The Institute Manager can now complete this action from the Student Directory."
+          : "Request rejected. The Institute Manager has been notified.",
+      );
+    } catch (err: any) {
+      setReplyError(err?.message || "Failed to record decision.");
+    } finally {
+      setIsReplying(false);
+    }
+  };
 
   const openRequest = async (req: any) => {
     setSelectedRequest(req);
     setReplyMessage("");
     setReplyError(null);
     setReplySuccess(null);
+    setShowRejectReason(false);
 
     if (role === "admin" && req.status === "Sent") {
       try {
@@ -9695,6 +9740,20 @@ function Alerts({
   };
 
   if (selectedRequest && role === "admin") {
+    const isStdChange = isStudentChangeRequest(selectedRequest);
+    const stdMeta = selectedRequest.metadata || {};
+    const stdData = stdMeta.student_data || {};
+    const statusTone =
+      selectedRequest.status === "Replied" || selectedRequest.status === "Approved" || selectedRequest.status === "Completed"
+        ? "green"
+        : selectedRequest.status === "Rejected"
+        ? "red"
+        : selectedRequest.status === "Viewed"
+        ? "blue"
+        : "amber";
+    const isPendingDecision =
+      isStdChange &&
+      (selectedRequest.status === "Pending Approval" || selectedRequest.status === "Sent" || selectedRequest.status === "Viewed");
     return (
       <div className="page-content cso-web-page">
         <section className="cso-web-toolbar-card">
@@ -9707,30 +9766,31 @@ function Alerts({
                 setReplyMessage("");
                 setReplyError(null);
                 setReplySuccess(null);
+                setShowRejectReason(false);
               }}
             >
               <ArrowLeft size={15} />
               Back to Notifications
             </button>
             <div className="cso-toolbar-title-group">
-              <h2>Request Details</h2>
+              <h2>{isStdChange ? getStudentChangeRequestLabel(selectedRequest) : "Request Details"}</h2>
               <p>{selectedRequest.request_id}</p>
             </div>
           </div>
-          <Status tone={selectedRequest.status === "Replied" ? "green" : selectedRequest.status === "Viewed" ? "blue" : "amber"}>
+          <Status tone={statusTone}>
             {selectedRequest.status}
           </Status>
         </section>
         <div className="page-content" style={{ paddingTop: 0 }}>
           <section className="alert-record-head">
-            <div className={`alert-symbol ${selectedRequest.status === "Replied" ? "green-bg" : selectedRequest.status === "Viewed" ? "blue-bg" : "amber-bg"}`}>
+            <div className={`alert-symbol ${statusTone === "green" ? "green-bg" : statusTone === "red" ? "red-bg" : statusTone === "blue" ? "blue-bg" : "amber-bg"}`}>
               <Send size={20} />
             </div>
             <div>
               <h1 style={{ fontSize: "18px" }}>{selectedRequest.subject}</h1>
               <p>From: {selectedRequest.manager_name} (Institute Manager)</p>
             </div>
-            <Status tone={selectedRequest.status === "Replied" ? "green" : selectedRequest.status === "Viewed" ? "blue" : "amber"}>
+            <Status tone={statusTone}>
               {selectedRequest.status}
             </Status>
           </section>
@@ -9747,6 +9807,32 @@ function Alerts({
             </dl>
           </section>
 
+          {isStdChange && (
+            <section className="info-card" style={{ marginTop: "12px" }}>
+              <div className="card-kicker">
+                <UserCheck size={15} />
+                {stdMeta.request_type === "add_student" ? "NEW STUDENT DETAILS" : "STUDENT TO BE REMOVED"}
+              </div>
+              {stdData.photo && (
+                <div style={{ margin: "10px 0" }}>
+                  <img
+                    src={stdData.photo}
+                    alt={stdData.name || "Student"}
+                    style={{ width: "76px", height: "76px", borderRadius: "10px", objectFit: "cover", border: "1px solid #e2e8f0" }}
+                  />
+                </div>
+              )}
+              <dl>
+                <div><dt>Name</dt><dd><strong>{stdMeta.student_name || stdData.name || "—"}</strong></dd></div>
+                <div><dt>Register Number</dt><dd><strong>{stdMeta.register_number || stdData.registerNumber || "—"}</strong></dd></div>
+                <div><dt>Department</dt><dd>{stdMeta.department || stdData.department || "—"}</dd></div>
+                <div><dt>Year</dt><dd>{stdMeta.year || stdData.year || "—"}</dd></div>
+                <div><dt>Section / Batch</dt><dd>{[stdMeta.section || stdData.section, stdMeta.batch || stdData.batch].filter(Boolean).join(" · ") || "—"}</dd></div>
+                <div><dt>Accommodation</dt><dd>{stdMeta.accommodation_type || stdData.accommodationType || "—"}</dd></div>
+              </dl>
+            </section>
+          )}
+
           <section className="info-card" style={{ marginTop: "12px" }}>
             <div className="card-kicker"><Mail size={15} />COMPLETE QUERY / MESSAGE</div>
             <p style={{ margin: "8px 0 0 0", fontSize: "14px", lineHeight: "1.6", color: "#1e293b", whiteSpace: "pre-wrap" }}>
@@ -9755,21 +9841,156 @@ function Alerts({
           </section>
 
           {selectedRequest.reply_message && (
-            <section className="info-card" style={{ marginTop: "16px", border: "1px solid #bbf7d0", backgroundColor: "#f0fdf4" }}>
-              <div className="card-kicker" style={{ color: "#16a34a" }}><CheckCircle2 size={15} />REPLY TO MANAGER (SENT)</div>
+            <section
+              className="info-card"
+              style={{
+                marginTop: "16px",
+                border: selectedRequest.status === "Rejected" ? "1px solid #fecaca" : "1px solid #bbf7d0",
+                backgroundColor: selectedRequest.status === "Rejected" ? "#fef2f2" : "#f0fdf4",
+              }}
+            >
+              <div className="card-kicker" style={{ color: selectedRequest.status === "Rejected" ? "#dc2626" : "#16a34a" }}>
+                <CheckCircle2 size={15} />
+                {selectedRequest.status === "Rejected" ? "REJECTED BY ADMIN" : selectedRequest.status === "Approved" || selectedRequest.status === "Completed" ? "APPROVED BY ADMIN" : "REPLY TO MANAGER (SENT)"}
+              </div>
               <div style={{ marginTop: "8px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                  <strong style={{ fontSize: "13px", color: "#166534" }}>{selectedRequest.admin_name || "A. Balaji"} (Super admin)</strong>
-                  <small style={{ color: "#15803d", fontWeight: "600" }}>{selectedRequest.replied_at ? selectedRequest.replied_at.replace("T", " ").slice(0, 19) : ""}</small>
+                  <strong style={{ fontSize: "13px", color: selectedRequest.status === "Rejected" ? "#991b1b" : "#166534" }}>{selectedRequest.admin_name || "A. Balaji"} (Super admin)</strong>
+                  <small style={{ color: selectedRequest.status === "Rejected" ? "#b91c1c" : "#15803d", fontWeight: "600" }}>{selectedRequest.replied_at ? selectedRequest.replied_at.replace("T", " ").slice(0, 19) : ""}</small>
                 </div>
-                <p style={{ margin: "4px 0 0 0", fontSize: "14px", lineHeight: "1.6", color: "#14532d", whiteSpace: "pre-wrap" }}>
+                <p style={{ margin: "4px 0 0 0", fontSize: "14px", lineHeight: "1.6", color: selectedRequest.status === "Rejected" ? "#7f1d1d" : "#14532d", whiteSpace: "pre-wrap" }}>
                   {selectedRequest.reply_message}
                 </p>
               </div>
             </section>
           )}
 
-          {selectedRequest.status !== "Replied" && (
+          {isPendingDecision && (
+            <section className="card" style={{ marginTop: "16px", padding: "16px" }}>
+              <div style={{ marginBottom: "12px" }}>
+                <span style={{ fontSize: "11px", fontWeight: "700", color: "#2563eb", letterSpacing: "0.5px" }}>
+                  APPROVAL DECISION
+                </span>
+                <h3 style={{ fontSize: "16px", margin: "2px 0 0", color: "#0f172a" }}>
+                  {stdMeta.request_type === "add_student"
+                    ? "Approve or Reject Student Addition"
+                    : "Approve or Reject Student Removal"}
+                </h3>
+                <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0" }}>
+                  The Institute Manager can only add or remove this student after you approve this request.
+                </p>
+              </div>
+
+              {replySuccess ? (
+                <div style={{ backgroundColor: "#ecfdf5", color: "#065f46", padding: "12px", borderRadius: "8px", fontSize: "13px", border: "1px solid #a7f3d0" }}>
+                  {replySuccess}
+                </div>
+              ) : (
+                <div className="form-stack guard-form">
+                  {showRejectReason && (
+                    <label className="field">
+                      <span>Admin Note / Reason (required for rejection) <b>*</b></span>
+                      <textarea
+                        rows={3}
+                        maxLength={500}
+                        value={replyMessage}
+                        disabled={isReplying}
+                        autoFocus
+                        onChange={e => {
+                          setReplyMessage(e.target.value);
+                          if (replyError) setReplyError(null);
+                        }}
+                        placeholder="Enter the reason for rejecting this request..."
+                      />
+                    </label>
+                  )}
+                  {replyError && (
+                    <div style={{
+                      backgroundColor: "#fef2f2",
+                      color: "#b91c1c",
+                      padding: "8px 12px",
+                      borderRadius: "6px",
+                      fontSize: "12px",
+                      border: "1px solid #fecaca",
+                    }}>
+                      {replyError}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: "10px", marginTop: "8px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                    {showRejectReason ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={isReplying}
+                          style={{ width: "auto", padding: "0 18px" }}
+                          onClick={() => {
+                            setShowRejectReason(false);
+                            setReplyMessage("");
+                            setReplyError(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={isReplying}
+                          style={{
+                            width: "auto",
+                            padding: "0 20px",
+                            backgroundColor: "#dc2626",
+                            borderColor: "#dc2626",
+                          }}
+                          onClick={() => handleDecision("reject")}
+                        >
+                          {isReplying ? "Processing..." : "Confirm Rejection"}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={isReplying}
+                          style={{
+                            width: "auto",
+                            padding: "0 18px",
+                            color: "#b91c1c",
+                            borderColor: "#fecaca",
+                            backgroundColor: "#fef2f2",
+                          }}
+                          onClick={() => {
+                            setShowRejectReason(true);
+                            setReplyError(null);
+                          }}
+                        >
+                          Reject Request
+                        </button>
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={isReplying}
+                          style={{
+                            width: "auto",
+                            padding: "0 20px",
+                            backgroundColor: "#16a34a",
+                            borderColor: "#16a34a",
+                          }}
+                          onClick={() => handleDecision("approve")}
+                        >
+                          <CheckCircle2 size={15} />
+                          {isReplying ? "Processing..." : "Approve Request"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {!isStdChange && selectedRequest.status !== "Replied" && (
             <section className="card" style={{ marginTop: "16px", padding: "16px" }}>
               <div style={{ marginBottom: "12px" }}>
                 <span style={{ fontSize: "11px", fontWeight: "700", color: "#2563eb", letterSpacing: "0.5px" }}>REPLY TO MANAGER</span>
@@ -10328,21 +10549,30 @@ function Alerts({
       <div className="alert-list">
         {/* REQUEST CARDS FOR ADMIN PORTAL */}
         {role === "admin" && (activeFilter === "requests" || (activeFilter === "all" && reportFilter === "all")) && requestsList.map(req => {
-          const isSent = req.status === "Sent";
+          const isStdChange = isStudentChangeRequest(req);
+          const isPending = req.status === "Sent" || req.status === "Pending Approval";
+          const tone =
+            req.status === "Replied" || req.status === "Approved" || req.status === "Completed"
+              ? "green"
+              : req.status === "Rejected"
+              ? "red"
+              : req.status === "Viewed"
+              ? "blue"
+              : "amber";
           return (
             <article
               key={req.request_id}
-              className={`alert-card ${isSent ? "unread high" : "muted"}`}
+              className={`alert-card ${isPending ? "unread high" : "muted"}`}
               onClick={() => openRequest(req)}
               style={{ cursor: "pointer" }}
             >
-              <div className={`alert-symbol ${isSent ? "amber-bg" : req.status === "Replied" ? "green-bg" : "blue-bg"}`}>
+              <div className={`alert-symbol ${tone}-bg`}>
                 <Send size={18} />
               </div>
               <div className="alert-card-body">
                 <div className="alert-heading-row">
-                  <span style={{ color: isSent ? "#d97706" : "#2563eb", fontWeight: "700", letterSpacing: "0.4px" }}>
-                    REQUEST FROM MANAGER
+                  <span style={{ color: isPending ? "#d97706" : tone === "green" ? "#15803d" : tone === "red" ? "#b91c1c" : "#2563eb", fontWeight: "700", letterSpacing: "0.4px" }}>
+                    {isStdChange ? getStudentChangeRequestLabel(req).toUpperCase() : "REQUEST FROM MANAGER"}
                   </span>
                   <span style={{ fontSize: "11px", color: "#64748b" }}>{req.request_id}</span>
                 </div>
@@ -10355,11 +10585,11 @@ function Alerts({
                 </p>
                 <div className="alert-meta">
                   <b>{req.created_at ? req.created_at.replace("T", " ").slice(0, 16) : ""}</b>
-                  <Status tone={req.status === "Replied" ? "green" : req.status === "Viewed" ? "blue" : "amber"}>
+                  <Status tone={tone}>
                     {req.status === "Sent" ? "New / Unread" : req.status}
                   </Status>
                   <button type="button" onClick={(e) => { e.stopPropagation(); openRequest(req); }}>
-                    Open <ChevronRight size={13} />
+                    {isStdChange && isPending ? "Review & Decide" : "Open"} <ChevronRight size={13} />
                   </button>
                 </div>
               </div>
@@ -14366,6 +14596,16 @@ function CampusEntries({
         ...misbehaviourRows,
         ...baseSourceLogs.filter(row => isRowUnauthorized(row, reviewFor(reviews, row)) || row.accessCategory === "Unauthorized"),
       ]
+    : isManagerScope
+    ? [
+        ...misbehaviourRows,
+        ...baseSourceLogs.filter(
+          b =>
+            !misbehaviourRows.some(m => m.logId === b.logId) &&
+            !isRowUnauthorized(b, reviewFor(reviews, b)) &&
+            ["Authorized", "Misbehaviour", "Revoked"].includes(recordCategory(reviews, b)),
+        ),
+      ]
     : [
         ...misbehaviourRows,
         ...baseSourceLogs.filter(b => !misbehaviourRows.some(m => m.logId === b.logId)),
@@ -14508,7 +14748,7 @@ function CampusEntries({
               <select value={category} onChange={event => setCategory(event.target.value)}>
                 <option value="All Categories">All Categories</option>
                 <option value="Authorized">Authorized</option>
-                <option value="Unauthorized">Unauthorised</option>
+                {!isManagerScope && <option value="Unauthorized">Unauthorised</option>}
                 <option value="Misbehaviour">Misbehave</option>
                 <option value="Revoked">Revoked</option>
               </select>
@@ -16345,7 +16585,7 @@ export default function App() {
     return () => { active = false; };
   }, [session?.token, screen]);
 
-  const handleAddStudent = async (newStudent: StudentMatch, auditLog: AuditLogItem): Promise<StudentMatch> => {
+  const handleAddStudent = async (newStudent: StudentMatch, auditLog: AuditLogItem, approvalRequestId?: string): Promise<StudentMatch> => {
     let savedStudent: StudentMatch = newStudent;
     let storedToken = "";
     try {
@@ -16360,9 +16600,13 @@ export default function App() {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (storedToken) headers["Authorization"] = `Bearer ${storedToken}`;
 
+    const createUrl = approvalRequestId
+      ? `${API_BASE_URL}/api/v1/students/?approval_request_id=${encodeURIComponent(approvalRequestId)}`
+      : `${API_BASE_URL}/api/v1/students/`;
+
     let res: Response | null = null;
     try {
-      res = await fetch(`${API_BASE_URL}/api/v1/students/`, {
+      res = await fetch(createUrl, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -16428,6 +16672,58 @@ export default function App() {
     });
 
     return savedStudent;
+  };
+
+  const handleRemoveStudent = async (registerNumber: string, auditLog: AuditLogItem, approvalRequestId?: string): Promise<void> => {
+    const regNo = registerNumber.trim().toUpperCase();
+    let storedToken = "";
+    try {
+      const storedSession = await getStoredSession();
+      storedToken = storedSession?.token || localStorage.getItem("campus_token") || "";
+    } catch {
+      try {
+        storedToken = localStorage.getItem("campus_token") || "";
+      } catch {}
+    }
+
+    const headers: Record<string, string> = {};
+    if (storedToken) headers["Authorization"] = `Bearer ${storedToken}`;
+
+    const deleteUrl = approvalRequestId
+      ? `${API_BASE_URL}/api/v1/students/${encodeURIComponent(regNo)}?approval_request_id=${encodeURIComponent(approvalRequestId)}`
+      : `${API_BASE_URL}/api/v1/students/${encodeURIComponent(regNo)}`;
+
+    try {
+      const res = await fetch(deleteUrl, { method: "DELETE", headers });
+      if (!res.ok && res.status !== 404 && res.status !== 405) {
+        let message = `Could not remove student (${res.status})`;
+        try {
+          const body = await res.json();
+          if (typeof body?.detail === "string") message = body.detail;
+        } catch {}
+        throw new Error(message);
+      }
+    } catch (e: any) {
+      if (e?.message && e.message.startsWith("Could not remove student")) {
+        throw e;
+      }
+      console.warn("Could not reach backend DELETE API, applying removal locally:", e);
+    }
+
+    setStudentsList(prev => {
+      const updated = prev.filter(s => s.registerNumber.toUpperCase() !== regNo);
+      try { localStorage.setItem("campus_secure_students", JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+    const idx = studentMatches.findIndex(s => s.registerNumber.toUpperCase() === regNo);
+    if (idx !== -1) {
+      studentMatches.splice(idx, 1);
+    }
+    setAuditLogs(prev => {
+      const updated = [auditLog, ...prev];
+      try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch {}
+      return updated;
+    });
   };
 
   const handleUpdateStudent = async (updatedStudent: StudentMatch, auditLog: AuditLogItem) => {
@@ -17613,8 +17909,8 @@ export default function App() {
     );
     else content = <WelfareHome go={go} logs={logs} />;
   } else if (role === "manager") {
-    if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} permissions={managerEditPermissions} editorName={roleMeta.manager.name} editorRole="Institute Manager" onAddAuditLog={addAuditLog} />;
-    else if (screen === "add-student") content = <ManualAddStudent go={go} onAddStudent={handleAddStudent} editorName={roleMeta.manager.name} editorRole="Institute Manager" />;
+    if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} onAddStudent={handleAddStudent} onRemoveStudent={handleRemoveStudent} permissions={managerEditPermissions} editorName={roleMeta.manager.name} editorRole="Institute Manager" onAddAuditLog={addAuditLog} />;
+    else if (screen === "add-student") content = <ManualAddStudent go={go} onAddStudent={handleAddStudent} onAddAuditLog={addAuditLog} editorName={roleMeta.manager.name} editorRole="Institute Manager" requireAdminApproval />;
     else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} scope="institution" fieldVisibility={effectiveFieldVisibility} logs={logs} />;
     else if (screen === "institution-users") content = <InstitutionUserDirectory go={go} />;
     else if (screen === "admin-audit-logs") content = <AuditLogsTable go={go} auditLogs={auditLogs} scope="institution" />;
@@ -17698,8 +17994,7 @@ export default function App() {
       })
       .catch(() => {});
     if (role === "admin") {
-      fetch(`${API_BASE_URL}/api/v1/manager-requests/`)
-        .then(res => (res.ok ? res.json() : []))
+      fetchAllManagerRequests()
         .then(data => {
           if (active && Array.isArray(data)) {
             setWebAdminRequests(data);

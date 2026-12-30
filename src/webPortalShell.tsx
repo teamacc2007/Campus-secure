@@ -23,6 +23,12 @@ import {
 import type { StoredSession } from "./authSession";
 import { DEFAULT_INSTITUTION, getSessionInstitution } from "./institutions";
 import type { Role, Screen } from "./App";
+import {
+  fetchAllManagerRequests,
+  isStudentChangeRequest,
+  subscribeStudentChangeRequests,
+  triggerApprovalRequestsPanel,
+} from "./studentChangeRequests";
 
 export type WebAlertNotification = {
   id: string;
@@ -164,7 +170,39 @@ export default function WebPortalLayout({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [approvalBadgeCount, setApprovalBadgeCount] = useState(0);
   const notifRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (role !== "manager") {
+      setApprovalBadgeCount(0);
+      return;
+    }
+    let active = true;
+    const refreshApprovalCount = async () => {
+      try {
+        const all = await fetchAllManagerRequests("manager");
+        if (!active) return;
+        const stdReqs = all.filter(isStudentChangeRequest);
+        const count = stdReqs.filter(
+          r =>
+            r.status === "Pending Approval" ||
+            r.status === "Sent" ||
+            r.status === "Viewed" ||
+            r.status === "Approved",
+        ).length;
+        setApprovalBadgeCount(count);
+      } catch {
+        // ignore
+      }
+    };
+    refreshApprovalCount();
+    const unsub = subscribeStudentChangeRequests(refreshApprovalCount);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [role, active]);
   const meta = WEB_ROLE_META[role];
   const displayName = session?.fullName || meta.name;
   const initials =
@@ -303,6 +341,28 @@ export default function WebPortalLayout({
             </div>
           </div>
           <div className="web-topbar-actions">
+            {role === "manager" && (
+              <button
+                type="button"
+                className="web-icon-action"
+                onClick={() => {
+                  setNotifOpen(false);
+                  if (active !== "manager-students") {
+                    go("manager-students");
+                    window.setTimeout(() => triggerApprovalRequestsPanel(), 80);
+                  } else {
+                    triggerApprovalRequestsPanel();
+                  }
+                }}
+                aria-label="Approval Requests"
+                title="Approval Requests"
+              >
+                <Clock3 size={18} />
+                {approvalBadgeCount > 0 && (
+                  <b>{approvalBadgeCount > 99 ? "99+" : approvalBadgeCount}</b>
+                )}
+              </button>
+            )}
             <div className="web-notif-wrap" ref={notifRef}>
               <button
                 type="button"
