@@ -1607,7 +1607,7 @@ export function ManagerStudentDirectory({
                 void loadChangeRequests();
               }}
             >
-              <span>Student Add / Remove Approval Requests ({changeRequests.length})</span>
+              <span>Requests ({changeRequests.length})</span>
             </button>
           </div>
         )}

@@ -12126,7 +12126,8 @@ function CsoOverviewDashboard({
   const setToDate = onExternalToDateChangeProp ?? setInternalToDate;
   const [selectedDayIso, setSelectedDayIso] = useState<string | null>(null);
   const distFilterRef = useRef<HTMLDivElement | null>(null);
-  const isAdminOrCso = viewerRole === "admin" || viewerRole === "cso";
+  const isCsoDashboardStyle = viewerRole === "cso" || viewerRole === "manager";
+  const isAdminOrCso = viewerRole === "admin" || isCsoDashboardStyle;
 
   useEffect(() => {
     setSelectedDayIso(null);
@@ -12186,7 +12187,7 @@ function CsoOverviewDashboard({
     [effectiveReports, mergedUnauthorizedEntries, reviews],
   );
 
-  const isCsoSeverityMode = viewerRole === "cso" && !authorizedLogs;
+  const isCsoSeverityMode = isCsoDashboardStyle && !authorizedLogs;
   const unauthRows = useMemo(
     () => allIncidentRows.filter(item => item.recordType === "unauthorised"),
     [allIncidentRows],
@@ -12372,7 +12373,7 @@ function CsoOverviewDashboard({
         enableTrendDateFilters={!isAdminOrCso}
         hideTrendRangeSelect
         alwaysShowDrilldown={!isAdminOrCso || flaggedOnly}
-        hideSliceHint={viewerRole === "cso"}
+        hideSliceHint={isCsoDashboardStyle}
         pieOverrideCounts={pieOverrideCounts}
         externalFromDate={fromDate}
         externalToDate={toDate}
@@ -12420,9 +12421,9 @@ function CsoOverviewDashboard({
         loading={loading}
         topBar={
           topBarContent ??
-          (viewerRole === "cso" || onOpenScan ? (
-            <div className={`cso-overview-scan-bar ${viewerRole === "cso" ? "cso-dashboard-top-bar" : ""}`}>
-              {viewerRole === "cso" && (
+          (isCsoDashboardStyle || onOpenScan ? (
+            <div className={`cso-overview-scan-bar ${isCsoDashboardStyle ? "cso-dashboard-top-bar" : ""}`}>
+              {isCsoDashboardStyle && (
                 <div className="cso-dashboard-filter-group">
                   <CalendarDateButton
                     label="From"
