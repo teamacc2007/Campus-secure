@@ -1103,6 +1103,9 @@ export function ManagerStudentDirectory({
   // Student Add/Remove Approval Requests State (Manager)
   const [changeRequests, setChangeRequests] = useState<StudentChangeRequestRecord[]>([]);
   const [activeDirectoryTab, setActiveDirectoryTab] = useState<"enrolled" | "approvals">("enrolled");
+  const [reqQuery, setReqQuery] = useState("");
+  const [reqTypeFilter, setReqTypeFilter] = useState<"All" | "add_student" | "remove_student">("All");
+  const [reqStatusFilter, setReqStatusFilter] = useState<"All" | "Pending Approval" | "Approved" | "Rejected" | "Completed">("All");
   const [removingStudent, setRemovingStudent] = useState<StudentMatch | null>(null);
   const [removeReason, setRemoveReason] = useState("");
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -1153,6 +1156,41 @@ export function ManagerStudentDirectory({
     () => changeRequests.filter(r => r.status === "Approved").length,
     [changeRequests],
   );
+  const filteredChangeRequests = useMemo(() => {
+    const q = reqQuery.trim().toLowerCase();
+    return changeRequests.filter(req => {
+      const meta = req.metadata || {};
+      const sd = meta.student_data || {};
+      const reqType = String(meta.request_type || "");
+      if (reqTypeFilter !== "All" && reqType !== reqTypeFilter) return false;
+      if (reqStatusFilter !== "All") {
+        if (reqStatusFilter === "Pending Approval") {
+          if (req.status !== "Pending Approval" && req.status !== "Sent" && req.status !== "Viewed") return false;
+        } else if (req.status !== reqStatusFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      const haystack = [
+        req.request_id,
+        meta.student_name || sd.name || req.subject,
+        meta.register_number || sd.registerNumber,
+        meta.year || sd.year,
+        meta.batch || sd.batch,
+        meta.accommodation_type || sd.accommodationType,
+        req.status,
+      ]
+        .map(v => String(v || "").toLowerCase())
+        .join(" ");
+      return haystack.includes(q);
+    });
+  }, [changeRequests, reqQuery, reqTypeFilter, reqStatusFilter]);
+
+  const handleResetRequestFilters = () => {
+    setReqQuery("");
+    setReqTypeFilter("All");
+    setReqStatusFilter("All");
+  };
 
   // Send Request to Admin Modal State
   const [showSendRequest, setShowSendRequest] = useState(false);
@@ -1669,9 +1707,89 @@ export function ManagerStudentDirectory({
 
       {isManagerRole && activeDirectoryTab === "approvals" && (
         <div className="cso-entries-table-stack">
+          <section className="filter-panel cso-web-filter-card">
+            <div className="manager-students-filter-row">
+              <div className="field">
+                <span>Search</span>
+                <div className="cso-inline-search">
+                  <Search size={15} />
+                  <input
+                    value={reqQuery}
+                    onChange={e => setReqQuery(e.target.value)}
+                    placeholder="Search req ID, name, reg no, batch..."
+                    aria-label="Search approval requests"
+                  />
+                  {reqQuery && (
+                    <button
+                      type="button"
+                      className="cso-inline-clear-btn"
+                      onClick={() => setReqQuery("")}
+                      aria-label="Clear request search"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="field">
+                <span>Request Type</span>
+                <select
+                  id="req-type-filter"
+                  aria-label="Request Type"
+                  value={reqTypeFilter}
+                  onChange={e => setReqTypeFilter(e.target.value as "All" | "add_student" | "remove_student")}
+                >
+                  <option value="All">All Types</option>
+                  <option value="add_student">Add Student</option>
+                  <option value="remove_student">Remove Student</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <span>Status</span>
+                <select
+                  id="req-status-filter"
+                  aria-label="Request Status"
+                  value={reqStatusFilter}
+                  onChange={e =>
+                    setReqStatusFilter(
+                      e.target.value as "All" | "Pending Approval" | "Approved" | "Rejected" | "Completed",
+                    )
+                  }
+                >
+                  <option value="All">All Statuses</option>
+                  <option value="Pending Approval">Pending Approval</option>
+                  <option value="Approved">Approved</option>
+                  <option value="Rejected">Rejected</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+
+              <div className="cso-filter-reset-cell">
+                <button
+                  type="button"
+                  className="cso-bulk-toggle-btn manager-filter-btn"
+                  onClick={handleResetRequestFilters}
+                  disabled={reqTypeFilter === "All" && reqStatusFilter === "All" && !reqQuery}
+                  title="Reset request filters"
+                >
+                  <RotateCcw size={14} />
+                  Reset
+                </button>
+              </div>
+            </div>
+          </section>
+
           <div className="cso-entries-result-bar">
             <div>
-              <strong>{changeRequests.length}</strong> <span>approval {changeRequests.length === 1 ? "request" : "requests"}</span>
+              <strong>{filteredChangeRequests.length}</strong>{" "}
+              <span>
+                {filteredChangeRequests.length !== changeRequests.length
+                  ? `of ${changeRequests.length} `
+                  : ""}
+                approval {filteredChangeRequests.length === 1 ? "request" : "requests"}
+              </span>
             </div>
             <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
               <span>Admin approval is required before adding or removing students.</span>
@@ -1712,14 +1830,16 @@ export function ManagerStudentDirectory({
                 </tr>
               </thead>
               <tbody>
-                {changeRequests.length === 0 ? (
+                {filteredChangeRequests.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ textAlign: "center", padding: "36px 16px", color: "#64748b", fontSize: "13px" }}>
-                      No student add or remove approval requests yet.
+                      {changeRequests.length === 0
+                        ? "No student add or remove approval requests yet."
+                        : "No requests match the current search or filters."}
                     </td>
                   </tr>
                 ) : (
-                  changeRequests.map((req, idx) => {
+                  filteredChangeRequests.map((req, idx) => {
                     const meta = req.metadata || {};
                     const sd = meta.student_data || {};
                     const isAdd = meta.request_type === "add_student";
