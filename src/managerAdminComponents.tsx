@@ -83,30 +83,30 @@ export type AuditLogItem = {
   editedBy: string;
   editorRole: "Institute Manager" | "Super admin" | "Campus Supervisor" | "CSO" | "Student Welfare" | "System";
   action:
-    | "Student Added"
-    | "Student Added (Approved)"
-    | "Student Removed (Approved)"
-    | "Student Change Request Approved"
-    | "Student Change Request Rejected"
-    | "Student Details Updated"
-    | "Accommodation Updated"
-    | "Bulk Students Imported"
-    | "User Created"
-    | "User Details Updated"
-    | "User Status Changed"
-    | "Security Assignment Updated"
-    | "Settings Modified"
-    | "Access Permissions Updated"
-    | "Request Sent to Admin"
-    | "Request Viewed by Admin"
-    | "Admin Reply Sent"
-    | "Notification Delivered"
-    | "Action Report Submitted"
-    | "Location Created"
-    | "Location Updated"
-    | "Location Deleted"
-    | "DB Clearance Executed"
-    | "DB Clearance Policy Updated";
+  | "Student Added"
+  | "Student Added (Approved)"
+  | "Student Removed (Approved)"
+  | "Student Change Request Approved"
+  | "Student Change Request Rejected"
+  | "Student Details Updated"
+  | "Accommodation Updated"
+  | "Bulk Students Imported"
+  | "User Created"
+  | "User Details Updated"
+  | "User Status Changed"
+  | "Security Assignment Updated"
+  | "Settings Modified"
+  | "Access Permissions Updated"
+  | "Request Sent to Admin"
+  | "Request Viewed by Admin"
+  | "Admin Reply Sent"
+  | "Notification Delivered"
+  | "Action Report Submitted"
+  | "Location Created"
+  | "Location Updated"
+  | "Location Deleted"
+  | "DB Clearance Executed"
+  | "DB Clearance Policy Updated";
   institution: string;
   block?: string;
   actionDetails: string;
@@ -448,12 +448,12 @@ export function ManualAddStudent({
           ...(accommodationType === "Day Scholar" && transportationType === "Own Vehicle"
             ? [{ field: "Mode of Transport", oldVal: "(New Record)", newVal: "Own Vehicle" }]
             : accommodationType === "Day Scholar"
-            ? [
+              ? [
                 { field: "Mode of Transport", oldVal: "(New Record)", newVal: "Transport" },
                 { field: "Boarding Point", oldVal: "(New Record)", newVal: boardingPoint },
                 { field: "Route Number", oldVal: "(New Record)", newVal: routeNumber },
               ]
-            : [
+              : [
                 { field: "Hostel Name", oldVal: "(New Record)", newVal: hostelName },
                 { field: "Room Number", oldVal: "(New Record)", newVal: roomNumber },
               ]),
@@ -520,7 +520,7 @@ export function ManualAddStudent({
               {createdStudent.registerNumber} · Request ID: <strong>{submittedRequestId}</strong>
             </p>
             <p style={{ maxWidth: "460px", margin: "8px auto 0", color: "#475569", fontSize: "13px", lineHeight: 1.5 }}>
-              This student has <strong>not</strong> been added yet. Once Super admin approves your request in Alerts → Requests, you can complete adding the student from the Student Directory.
+              Waiting for admin approval
             </p>
             <section className="success-receipt" style={{ textAlign: "left", marginTop: "16px" }}>
               <div><span>Request Type</span><strong>Add Student</strong></div>
@@ -1100,7 +1100,7 @@ export function ManagerStudentDirectory({
 
   // Student Add/Remove Approval Requests State (Manager)
   const [changeRequests, setChangeRequests] = useState<StudentChangeRequestRecord[]>([]);
-  const [showRequestsPanel, setShowRequestsPanel] = useState(false);
+  const [activeDirectoryTab, setActiveDirectoryTab] = useState<"enrolled" | "approvals">("enrolled");
   const [removingStudent, setRemovingStudent] = useState<StudentMatch | null>(null);
   const [removeReason, setRemoveReason] = useState("");
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -1121,7 +1121,7 @@ export function ManagerStudentDirectory({
       loadChangeRequests();
     });
     const onTogglePanel = () => {
-      setShowRequestsPanel(v => !v);
+      setActiveDirectoryTab(prev => (prev === "approvals" ? "enrolled" : "approvals"));
       loadChangeRequests();
     };
     window.addEventListener(APPROVAL_PANEL_EVENT, onTogglePanel);
@@ -1185,41 +1185,41 @@ export function ManagerStudentDirectory({
                 accommRaw === "pg"
                   ? "PG"
                   : accommRaw.includes("hostel")
-                  ? "Hosteller"
-                  : "Day Scholar";
+                    ? "Hosteller"
+                    : "Day Scholar";
               const transportType: StudentMatch["transportationType"] =
                 accommType !== "Day Scholar"
                   ? undefined
                   : (item.transportation_type as StudentMatch["transportationType"]) ||
-                    (item.vehicle_number ? "Own Vehicle" : item.bus_route || item.bus_boarding_point ? "College Bus" : undefined);
+                  (item.vehicle_number ? "Own Vehicle" : item.bus_route || item.bus_boarding_point ? "College Bus" : undefined);
               return {
-              initials: item.initials || (item.name ? item.name.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() : "ST"),
-              name: item.name,
-              registerNumber: item.register_number,
-              dateOfBirth: item.date_of_birth,
-              department: item.department,
-              year: item.year_roman || "I Year",
-              batch: item.batch,
-              institute: mapInstitutionLabel(item.institution_id),
-              similarity: 100,
-              accommodationType: accommType,
-              hostelName: accommType === "Hosteller" ? (item.hostel_name || undefined) : undefined,
-              roomNumber: accommType === "Hosteller" ? (item.room_number || undefined) : undefined,
-              transportationType: transportType,
-              transport: transportType === "College Bus" || transportType === "Own Vehicle" ? transportType : undefined,
-              routeNumber: accommType === "Day Scholar" ? (item.bus_route || undefined) : undefined,
-              boardingPoint: accommType === "Day Scholar" ? (item.bus_boarding_point || undefined) : undefined,
-              vehicleNumber: accommType === "Day Scholar" ? (item.vehicle_number || undefined) : undefined,
-              residentialAddress: accommType === "Day Scholar" ? (item.residential_address || undefined) : undefined,
-              residentialLocation: accommType === "Day Scholar" ? (item.residential_address || item.local_address || undefined) : undefined,
-              photo: item.photo_url,
-              phoneNumber: item.phone_number || item.contact_number,
-              contactNumber: item.contact_number,
-              localAddress: item.local_address,
-              permanentAddress: item.permanent_address,
-              section: item.section || "A",
-              classCode: item.class_code || computeClassCode(item.department, item.year_roman, item.section || "A", item.register_number),
-            };
+                initials: item.initials || (item.name ? item.name.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() : "ST"),
+                name: item.name,
+                registerNumber: item.register_number,
+                dateOfBirth: item.date_of_birth,
+                department: item.department,
+                year: item.year_roman || "I Year",
+                batch: item.batch,
+                institute: mapInstitutionLabel(item.institution_id),
+                similarity: 100,
+                accommodationType: accommType,
+                hostelName: accommType === "Hosteller" ? (item.hostel_name || undefined) : undefined,
+                roomNumber: accommType === "Hosteller" ? (item.room_number || undefined) : undefined,
+                transportationType: transportType,
+                transport: transportType === "College Bus" || transportType === "Own Vehicle" ? transportType : undefined,
+                routeNumber: accommType === "Day Scholar" ? (item.bus_route || undefined) : undefined,
+                boardingPoint: accommType === "Day Scholar" ? (item.bus_boarding_point || undefined) : undefined,
+                vehicleNumber: accommType === "Day Scholar" ? (item.vehicle_number || undefined) : undefined,
+                residentialAddress: accommType === "Day Scholar" ? (item.residential_address || undefined) : undefined,
+                residentialLocation: accommType === "Day Scholar" ? (item.residential_address || item.local_address || undefined) : undefined,
+                photo: item.photo_url,
+                phoneNumber: item.phone_number || item.contact_number,
+                contactNumber: item.contact_number,
+                localAddress: item.local_address,
+                permanentAddress: item.permanent_address,
+                section: item.section || "A",
+                classCode: item.class_code || computeClassCode(item.department, item.year_roman, item.section || "A", item.register_number),
+              };
             });
             setDbStudents(mapped);
           }
@@ -1238,8 +1238,8 @@ export function ManagerStudentDirectory({
     const propStudents = isCsoAllInstitutions
       ? students.map(s => ({ ...s, institute: normalizeInstitutionName(s.institute) }))
       : students
-          .filter(s => isManagerInstitution(s.institute))
-          .map(s => ({ ...s, institute: DEFAULT_INSTITUTION }));
+        .filter(s => isManagerInstitution(s.institute))
+        .map(s => ({ ...s, institute: DEFAULT_INSTITUTION }));
     const map = new Map<string, StudentMatch>();
     // First seed with backend database students
     dbStudents.forEach(s => map.set(s.registerNumber, s));
@@ -1390,8 +1390,8 @@ export function ManagerStudentDirectory({
       changes.length === 1
         ? `Updated ${changes[0].field} (${changes[0].oldVal} → ${changes[0].newVal}) for ${studentLabel}`
         : changes.length > 1
-        ? `Updated ${changes.slice(0, 2).map(c => c.field).join(", ")}${changes.length > 2 ? ` +${changes.length - 2} more` : ""} for ${studentLabel}`
-        : `Reviewed student details for ${studentLabel}`;
+          ? `Updated ${changes.slice(0, 2).map(c => c.field).join(", ")}${changes.length > 2 ? ` +${changes.length - 2} more` : ""} for ${studentLabel}`
+          : `Reviewed student details for ${studentLabel}`;
 
     const auditLog: AuditLogItem = {
       id: `AUD-EDIT-${Date.now()}`,
@@ -1500,7 +1500,7 @@ export function ManagerStudentDirectory({
       setRemovingStudent(null);
       setRemoveReason("");
       await loadChangeRequests();
-      setShowRequestsPanel(true);
+      setActiveDirectoryTab("approvals");
     } catch (err: any) {
       setRemoveError(err?.message || "Could not submit removal request.");
     } finally {
@@ -1583,7 +1583,32 @@ export function ManagerStudentDirectory({
 
   return (
     <div className="page-content cso-web-page">
-      <div className="manager-page-actions-bar">
+      <div className="manager-page-actions-bar" style={{ justifyContent: isManagerRole ? "space-between" : "flex-end", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+        {isManagerRole && (
+          <div className="cso-category-tabs" role="tablist" aria-label="Student directory view" style={{ marginBottom: 0 }}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeDirectoryTab === "enrolled"}
+              className={`cso-category-tab${activeDirectoryTab === "enrolled" ? " active" : ""}`}
+              onClick={() => setActiveDirectoryTab("enrolled")}
+            >
+              <span>Enrolled Students ({filtered.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeDirectoryTab === "approvals"}
+              className={`cso-category-tab${activeDirectoryTab === "approvals" ? " active" : ""}`}
+              onClick={() => {
+                setActiveDirectoryTab("approvals");
+                void loadChangeRequests();
+              }}
+            >
+              <span>Student Add / Remove Approval Requests ({changeRequests.length})</span>
+            </button>
+          </div>
+        )}
         {canAddStudent && (
           <button
             type="button"
@@ -1612,21 +1637,20 @@ export function ManagerStudentDirectory({
               actionBanner.tone === "green"
                 ? "#ecfdf5"
                 : actionBanner.tone === "red"
-                ? "#fef2f2"
-                : "#fffbeb",
+                  ? "#fef2f2"
+                  : "#fffbeb",
             color:
               actionBanner.tone === "green"
                 ? "#065f46"
                 : actionBanner.tone === "red"
-                ? "#991b1b"
-                : "#92400e",
-            border: `1px solid ${
-              actionBanner.tone === "green"
+                  ? "#991b1b"
+                  : "#92400e",
+            border: `1px solid ${actionBanner.tone === "green"
                 ? "#a7f3d0"
                 : actionBanner.tone === "red"
-                ? "#fecaca"
-                : "#fde68a"
-            }`,
+                  ? "#fecaca"
+                  : "#fde68a"
+              }`,
           }}
         >
           <span>{actionBanner.text}</span>
@@ -1641,508 +1665,508 @@ export function ManagerStudentDirectory({
         </div>
       )}
 
-      {isManagerRole && (showRequestsPanel || approvedCount > 0) && changeRequests.length > 0 && (
-        <section
-          className="cso-web-filter-card"
-          style={{ marginBottom: "12px", padding: "14px 16px" }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px", gap: "8px" }}>
+      {isManagerRole && activeDirectoryTab === "approvals" && (
+        <div className="cso-entries-table-stack">
+          <div className="cso-entries-result-bar">
             <div>
-              <strong style={{ fontSize: "13px", color: "#0f172a" }}>Student Add / Remove Approval Requests</strong>
-              <div style={{ fontSize: "11.5px", color: "#64748b" }}>
-                Admin approval is required before adding or removing students.
-              </div>
+              <strong>{changeRequests.length}</strong> <span>approval {changeRequests.length === 1 ? "request" : "requests"}</span>
             </div>
-            <button
-              type="button"
-              className="cso-bulk-toggle-btn"
-              style={{ padding: "4px 10px", fontSize: "11.5px" }}
-              onClick={() => setShowRequestsPanel(false)}
-            >
-              Hide
-            </button>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {changeRequests.slice(0, 10).map(req => {
-              const isAdd = req.metadata?.request_type === "add_student";
-              const isApproved = req.status === "Approved";
-              const isRejected = req.status === "Rejected";
-              const isCompleted = req.status === "Completed";
-              const badgeBg = isCompleted
-                ? "#e0f2fe"
-                : isApproved
-                ? "#dcfce7"
-                : isRejected
-                ? "#fee2e2"
-                : "#fef3c7";
-              const badgeColor = isCompleted
-                ? "#0369a1"
-                : isApproved
-                ? "#15803d"
-                : isRejected
-                ? "#b91c1c"
-                : "#b45309";
-              return (
-                <div
-                  key={req.request_id}
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                    padding: "10px 12px",
-                    borderRadius: "8px",
-                    border: "1px solid #e2e8f0",
-                    backgroundColor: "#f8fafc",
-                  }}
-                >
-                  <div style={{ minWidth: "220px", flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                      <span
-                        style={{
-                          fontSize: "10.5px",
-                          fontWeight: 700,
-                          textTransform: "uppercase",
-                          padding: "2px 7px",
-                          borderRadius: "999px",
-                          backgroundColor: isAdd ? "#dbeafe" : "#fce7f3",
-                          color: isAdd ? "#1d4ed8" : "#be185d",
-                        }}
-                      >
-                        {isAdd ? "Add Student" : "Remove Student"}
-                      </span>
-                      <strong style={{ fontSize: "13px", color: "#0f172a" }}>
-                        {req.metadata?.student_name || req.subject}
-                        {req.metadata?.register_number ? ` (${req.metadata.register_number})` : ""}
-                      </strong>
-                      <span
-                        style={{
-                          fontSize: "10.5px",
-                          fontWeight: 700,
-                          padding: "2px 8px",
-                          borderRadius: "999px",
-                          backgroundColor: badgeBg,
-                          color: badgeColor,
-                        }}
-                      >
-                        {req.status}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "3px" }}>
-                      {req.request_id} · Reason: {req.message}
-                    </div>
-                    {req.reply_message && (isApproved || isRejected || isCompleted) && (
-                      <div style={{ fontSize: "11.5px", color: isRejected ? "#991b1b" : "#166534", marginTop: "3px" }}>
-                        <strong>Admin:</strong> {req.reply_message}
-                      </div>
-                    )}
-                  </div>
-                  {isApproved && (
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={executingRequestId === req.request_id}
-                      style={{
-                        width: "auto",
-                        minHeight: "34px",
-                        padding: "0 14px",
-                        fontSize: "12px",
-                        borderRadius: "8px",
-                        backgroundColor: isAdd ? "#16a34a" : "#dc2626",
-                        borderColor: isAdd ? "#16a34a" : "#dc2626",
-                      }}
-                      onClick={() => handleExecuteApprovedRequest(req)}
-                    >
-                      {executingRequestId === req.request_id
-                        ? "Processing..."
-                        : isAdd
-                        ? "Complete & Add Student"
-                        : "Confirm & Remove Student"}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      <section className="filter-panel cso-web-filter-card">
-        <div className={`manager-students-filter-row ${isCsoAllInstitutions ? "with-inst" : ""}`}>
-          <div className="field">
-            <span>Search</span>
-            <div className="cso-inline-search">
-              <Search size={15} />
-              <input
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder="Search student, register number, class..."
-              />
-              {query && (
-                <button
-                  type="button"
-                  className="cso-inline-clear-btn"
-                  onClick={() => setQuery("")}
-                  aria-label="Clear student search"
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {isCsoAllInstitutions && (
-            <div className="field">
-              <span>Institution</span>
-              <select
-                id="student-institution-filter"
-                aria-label="Institution"
-                value={institutionFilter}
-                onChange={e => setInstitutionFilter(e.target.value)}
-              >
-                <option value="All">All Institutions ({availableInstitutions.length})</option>
-                {availableInstitutions.map(inst => (
-                  <option key={inst} value={inst}>
-                    {inst}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="field">
-            <span>Department</span>
-            <select
-              id="student-dept-filter"
-              aria-label="Department"
-              value={deptFilter}
-              onChange={e => setDeptFilter(e.target.value)}
-            >
-              <option value="All">All Departments ({availableDepartments.length})</option>
-              {availableDepartments.map(dept => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <span>Year</span>
-            <select
-              id="student-year-filter"
-              aria-label="Year"
-              value={yearFilter}
-              onChange={e => setYearFilter(e.target.value)}
-            >
-              <option value="All">All Years</option>
-              {availableYears.map(yr => (
-                <option key={yr} value={yr}>
-                  {yr}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="cso-filter-reset-cell">
-            <button
-              type="button"
-              className="cso-bulk-toggle-btn manager-filter-btn"
-              onClick={handleResetFilters}
-              disabled={institutionFilter === "All" && deptFilter === "All" && yearFilter === "All" && !query}
-              title="Reset filters"
-            >
-              <RotateCcw size={14} />
-              Reset
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <div className="cso-entries-table-stack">
-        {/* Dynamic Enrolled Student Count & Action */}
-        <div className="cso-entries-result-bar">
-          <div>
-            <strong>{filtered.length}</strong>{" "}
-            <span>
-              {filtered.length === 1 ? "student enrolled" : "students enrolled"}
-              {(deptFilter !== "All" || yearFilter !== "All" || query) && (
-                <em style={{ fontStyle: "normal", color: "#64748b", marginLeft: "4px" }}>
-                  (filtered from {institutionStudents.length} total)
-                </em>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+              <span>Admin approval is required before adding or removing students.</span>
+              {approvedCount > 0 && (
+                <span className="status green">{approvedCount} Approved</span>
               )}
             </span>
           </div>
-          <span>Click Edit on any row to update student profile</span>
-        </div>
 
-        {/* STRUCTURED RESPONSIVE STUDENTS TABLE */}
-        <div
-          className="student-table-container audit-table-wrap"
-          style={{
-            overflowX: "auto",
-            backgroundColor: "#ffffff",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-            boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
-            marginBottom: "20px",
-          }}
-        >
-          <table
-            className="manager-students-table"
-            style={{
-              width: "100%",
-              minWidth: "980px",
-              borderCollapse: "collapse",
-              textAlign: "left",
-              fontSize: "13px",
-            }}
-          >
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: "#f8fafc",
-                  borderBottom: "2px solid #e2e8f0",
-                  height: "40px",
-                }}
-              >
-                <th style={{ width: "50px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  S.No
-                </th>
-                <th style={{ width: "60px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Photo
-                </th>
-                <th style={{ minWidth: "150px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Name
-                </th>
-                <th style={{ minWidth: "130px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Register Number
-                </th>
-                <th style={{ minWidth: "200px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Department
-                </th>
-                <th style={{ minWidth: "95px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Year
-                </th>
-                <th style={{ minWidth: "120px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Class / Section
-                </th>
-                <th style={{ minWidth: "130px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Accommodation
-                </th>
-                <th style={{ minWidth: "155px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={9} style={{ textAlign: "center", padding: "36px 16px", color: "#64748b" }}>
-                    <div style={{ fontSize: "14px", fontWeight: "600", marginBottom: "4px" }}>No students match your criteria</div>
-                    <div style={{ fontSize: "12px", color: "#94a3b8" }}>Try adjusting the Department, Year, or Search filter</div>
+          <div className="audit-table-wrap cso-entries-table-wrap" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+            <table className="audit-table manager-students-table" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+              <thead>
+                <tr style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                  <th style={{ width: "56px", textAlign: "center", padding: "8px 10px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    S.No
+                  </th>
+                  <th style={{ minWidth: "155px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Req ID
+                  </th>
+                  <th style={{ minWidth: "170px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Student Name
+                  </th>
+                  <th style={{ minWidth: "130px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Reg No
+                  </th>
+                  <th style={{ minWidth: "95px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Year
+                  </th>
+                  <th style={{ minWidth: "110px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Batch
+                  </th>
+                  <th style={{ minWidth: "145px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Hostel / Day Scholar
+                  </th>
+                  <th style={{ minWidth: "150px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Status
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {changeRequests.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: "center", padding: "36px 16px", color: "#64748b", fontSize: "13px" }}>
+                      No student add or remove approval requests yet.
+                    </td>
+                  </tr>
+                ) : (
+                  changeRequests.map((req, idx) => {
+                    const meta = req.metadata || {};
+                    const sd = meta.student_data || {};
+                    const isAdd = meta.request_type === "add_student";
+                    const isApproved = req.status === "Approved";
+                    const isRejected = req.status === "Rejected";
+                    const isCompleted = req.status === "Completed";
+                    const badgeBg = isCompleted
+                      ? "#e0f2fe"
+                      : isApproved
+                        ? "#dcfce7"
+                        : isRejected
+                          ? "#fee2e2"
+                          : "#fef3c7";
+                    const badgeColor = isCompleted
+                      ? "#0369a1"
+                      : isApproved
+                        ? "#15803d"
+                        : isRejected
+                          ? "#b91c1c"
+                          : "#b45309";
+                    const studentName = String(meta.student_name || sd.name || req.subject || "—");
+                    const regNo = String(meta.register_number || sd.registerNumber || "—");
+                    const rawYear = String(meta.year || sd.year || "");
+                    const displayYear = normalizeYear(rawYear) || rawYear || "—";
+                    const batchVal = String(meta.batch || sd.batch || "—");
+                    const accomType = String(meta.accommodation_type || sd.accommodationType || "Day Scholar");
+                    const isHosteller = accomType === "Hosteller" || accomType.toLowerCase().includes("hostel");
+                    const isPG = accomType === "PG";
+                    return (
+                      <tr key={req.request_id}>
+                        <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{idx + 1}</td>
+                        <td style={{ textAlign: "center" }}>
+                          <span style={{ fontFamily: "monospace", fontSize: "12px", fontWeight: 700, color: "#0f172a" }}>
+                            {req.request_id}
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                            <strong style={{ color: "#0f172a", fontSize: "13px" }}>{studentName}</strong>
+                            <span
+                              style={{
+                                width: "fit-content",
+                                fontSize: "10px",
+                                fontWeight: 700,
+                                textTransform: "uppercase",
+                                padding: "2px 6px",
+                                borderRadius: "999px",
+                                backgroundColor: isAdd ? "#dbeafe" : "#fce7f3",
+                                color: isAdd ? "#1d4ed8" : "#be185d",
+                              }}
+                            >
+                              {isAdd ? "Add Student" : "Remove Student"}
+                            </span>
+                          </div>
+                        </td>
+                        <td style={{ textAlign: "center" }}>
+                          <span
+                            style={{
+                              fontFamily: "monospace",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                              padding: "2px 7px",
+                              borderRadius: "6px",
+                              backgroundColor: "#f1f5f9",
+                              color: "#0f172a",
+                            }}
+                          >
+                            {regNo}
+                          </span>
+                        </td>
+                        <td>{displayYear}</td>
+                        <td style={{ textAlign: "center" }}>{batchVal}</td>
+                        <td>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              padding: "3px 9px",
+                              borderRadius: "999px",
+                              fontSize: "11.5px",
+                              fontWeight: 700,
+                              backgroundColor: isHosteller ? "#ede9fe" : isPG ? "#fef3c7" : "#dcfce7",
+                              color: isHosteller ? "#6d28d9" : isPG ? "#b45309" : "#15803d",
+                            }}
+                          >
+                            {accomType}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: "center" }}>
+                          <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                fontWeight: 700,
+                                padding: "3px 9px",
+                                borderRadius: "999px",
+                                backgroundColor: badgeBg,
+                                color: badgeColor,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {req.status}
+                            </span>
+                            {isApproved && (
+                              <button
+                                type="button"
+                                className="btn primary"
+                                disabled={executingRequestId === req.request_id}
+                                style={{
+                                  width: "auto",
+                                  minHeight: "30px",
+                                  padding: "0 10px",
+                                  fontSize: "11px",
+                                  borderRadius: "7px",
+                                  backgroundColor: isAdd ? "#16a34a" : "#dc2626",
+                                  borderColor: isAdd ? "#16a34a" : "#dc2626",
+                                  whiteSpace: "nowrap",
+                                }}
+                                onClick={() => handleExecuteApprovedRequest(req)}
+                              >
+                                {executingRequestId === req.request_id
+                                  ? "Processing..."
+                                  : isAdd
+                                    ? "Complete & Add"
+                                    : "Confirm Remove"}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {(!isManagerRole || activeDirectoryTab === "enrolled") && (
+        <>
+          <section className="filter-panel cso-web-filter-card">
+            <div className={`manager-students-filter-row ${isCsoAllInstitutions ? "with-inst" : ""}`}>
+              <div className="field">
+                <span>Search</span>
+                <div className="cso-inline-search">
+                  <Search size={15} />
+                  <input
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    placeholder="Search student, register number, class..."
+                  />
+                  {query && (
                     <button
                       type="button"
-                      className="btn secondary"
-                      onClick={handleResetFilters}
-                      style={{ width: "auto", minHeight: "34px", marginTop: "12px", padding: "0 14px", fontSize: "12px", borderRadius: "8px" }}
+                      className="cso-inline-clear-btn"
+                      onClick={() => setQuery("")}
+                      aria-label="Clear student search"
                     >
-                      Reset Filters
+                      <X size={13} />
                     </button>
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((student, idx) => {
-                  const classSec =
-                    student.classCode ||
-                    (student.section ? `Sec ${student.section}` : computeClassCode(student.department, student.year, student.section || "C", student.registerNumber)) ||
-                    "—";
-                  const displayYear = normalizeYear(student.year) || student.year || "—";
-                  const accomType = student.accommodationType || "Day Scholar";
-                  const isHosteller = accomType === "Hosteller" || accomType.toLowerCase().includes("hostel");
-                  const isPG = accomType === "PG";
+                  )}
+                </div>
+              </div>
 
-                  return (
-                    <tr
-                      key={student.registerNumber}
-                      style={{
-                        borderBottom: "1px solid #edf0f4",
-                        height: "54px",
-                        transition: "background 0.15s ease",
-                      }}
-                      className="manager-student-row"
-                    >
-                      <td style={{ textAlign: "center", padding: "8px 12px", color: "#64748b", fontWeight: "600", fontSize: "12px" }}>
-                        {idx + 1}
-                      </td>
-                      <td style={{ textAlign: "center", padding: "8px 12px" }}>
-                        {student.photo ? (
-                          <img
-                            src={student.photo}
-                            alt={student.name}
-                            className={getPhotoDeviationClass({
-                              accommodationType: student.accommodationType,
-                              transportationType: student.transportationType,
-                              routeNumber: student.routeNumber,
-                            })}
-                            style={{
-                              width: "36px",
-                              height: "36px",
-                              borderRadius: "50%",
-                              objectFit: "cover",
-                              display: "inline-block",
-                            }}
-                            onError={e => {
-                              (e.target as HTMLElement).style.display = "none";
-                            }}
-                          />
-                        ) : (
-                          <div
-                            className={getPhotoDeviationClass({
-                              accommodationType: student.accommodationType,
-                              transportationType: student.transportationType,
-                              routeNumber: student.routeNumber,
-                            })}
-                            style={{
-                              width: "36px",
-                              height: "36px",
-                              borderRadius: "50%",
-                              backgroundColor: "#e0e7ff",
-                              color: "#3730a3",
-                              fontWeight: "700",
-                              fontSize: "12px",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            {student.initials || student.name.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
-                        <strong style={{ color: "#0f172a", fontSize: "13px" }}>{student.name}</strong>
-                      </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
-                        <code
-                          style={{
-                            fontSize: "12px",
-                            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                            backgroundColor: "#f1f5f9",
-                            color: "#1e293b",
-                            padding: "3px 6px",
-                            borderRadius: "4px",
-                            fontWeight: "600",
-                          }}
+              {isCsoAllInstitutions && (
+                <div className="field">
+                  <span>Institution</span>
+                  <select
+                    id="student-institution-filter"
+                    aria-label="Institution"
+                    value={institutionFilter}
+                    onChange={e => setInstitutionFilter(e.target.value)}
+                  >
+                    <option value="All">All Institutions ({availableInstitutions.length})</option>
+                    {availableInstitutions.map(inst => (
+                      <option key={inst} value={inst}>
+                        {inst}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="field">
+                <span>Department</span>
+                <select
+                  id="student-dept-filter"
+                  aria-label="Department"
+                  value={deptFilter}
+                  onChange={e => setDeptFilter(e.target.value)}
+                >
+                  <option value="All">All Departments ({availableDepartments.length})</option>
+                  {availableDepartments.map(dept => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <span>Year</span>
+                <select
+                  id="student-year-filter"
+                  aria-label="Year"
+                  value={yearFilter}
+                  onChange={e => setYearFilter(e.target.value)}
+                >
+                  <option value="All">All Years</option>
+                  {availableYears.map(yr => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="cso-filter-reset-cell">
+                <button
+                  type="button"
+                  className="cso-bulk-toggle-btn manager-filter-btn"
+                  onClick={handleResetFilters}
+                  disabled={institutionFilter === "All" && deptFilter === "All" && yearFilter === "All" && !query}
+                  title="Reset filters"
+                >
+                  <RotateCcw size={14} />
+                  Reset
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div className="cso-entries-table-stack">
+            {/* Dynamic Enrolled Student Count & Action */}
+            <div className="cso-entries-result-bar">
+              <div>
+                <strong>{filtered.length}</strong>{" "}
+                <span>
+                  {filtered.length === 1 ? "student enrolled" : "students enrolled"}
+                  {(deptFilter !== "All" || yearFilter !== "All" || query) && (
+                    <em style={{ fontStyle: "normal", color: "#64748b", marginLeft: "4px" }}>
+                      (filtered from {institutionStudents.length} total)
+                    </em>
+                  )}
+                </span>
+              </div>
+              <span>Click Edit on any row to update student profile</span>
+            </div>
+
+            {/* STRUCTURED RESPONSIVE STUDENTS TABLE */}
+            <div
+              className="student-table-container audit-table-wrap"
+              style={{
+                overflowX: "auto",
+                backgroundColor: "#ffffff",
+                borderRadius: "10px",
+                border: "1px solid #e2e8f0",
+                boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+                marginBottom: "20px",
+              }}
+            >
+              <table
+                className="manager-students-table"
+                style={{
+                  width: "100%",
+                  minWidth: "980px",
+                  borderCollapse: "collapse",
+                  textAlign: "left",
+                  fontSize: "13px",
+                }}
+              >
+                <thead>
+                  <tr
+                    style={{
+                      backgroundColor: "#f8fafc",
+                      borderBottom: "2px solid #e2e8f0",
+                      height: "40px",
+                    }}
+                  >
+                    <th style={{ width: "50px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      S.No
+                    </th>
+                    <th style={{ width: "60px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Photo
+                    </th>
+                    <th style={{ minWidth: "150px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Name
+                    </th>
+                    <th style={{ minWidth: "130px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Register Number
+                    </th>
+                    <th style={{ minWidth: "200px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Department
+                    </th>
+                    <th style={{ minWidth: "95px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Year
+                    </th>
+                    <th style={{ minWidth: "120px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Class / Section
+                    </th>
+                    <th style={{ minWidth: "130px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Accommodation
+                    </th>
+                    <th style={{ minWidth: "155px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} style={{ textAlign: "center", padding: "36px 16px", color: "#64748b" }}>
+                        <div style={{ fontSize: "14px", fontWeight: "600", marginBottom: "4px" }}>No students match your criteria</div>
+                        <div style={{ fontSize: "12px", color: "#94a3b8" }}>Try adjusting the Department, Year, or Search filter</div>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={handleResetFilters}
+                          style={{ width: "auto", minHeight: "34px", marginTop: "12px", padding: "0 14px", fontSize: "12px", borderRadius: "8px" }}
                         >
-                          {student.registerNumber}
-                        </code>
+                          Reset Filters
+                        </button>
                       </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap", color: "#334155", fontWeight: "500" }}>
-                        {student.department}
-                      </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap", color: "#475569", fontWeight: "600" }}>
-                        {displayYear}
-                      </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
-                        <span
+                    </tr>
+                  ) : (
+                    filtered.map((student, idx) => {
+                      const classSec =
+                        student.classCode ||
+                        (student.section ? `Sec ${student.section}` : computeClassCode(student.department, student.year, student.section || "C", student.registerNumber)) ||
+                        "—";
+                      const displayYear = normalizeYear(student.year) || student.year || "—";
+                      const accomType = student.accommodationType || "Day Scholar";
+                      const isHosteller = accomType === "Hosteller" || accomType.toLowerCase().includes("hostel");
+                      const isPG = accomType === "PG";
+
+                      return (
+                        <tr
+                          key={student.registerNumber}
                           style={{
-                            backgroundColor: "#f1f5f9",
-                            color: "#334155",
-                            padding: "2px 8px",
-                            borderRadius: "6px",
-                            fontSize: "12px",
-                            fontWeight: "600",
+                            borderBottom: "1px solid #edf0f4",
+                            height: "54px",
+                            transition: "background 0.15s ease",
                           }}
+                          className="manager-student-row"
                         >
-                          {classSec}
-                        </span>
-                      </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "3px 8px",
-                            borderRadius: "12px",
-                            fontSize: "11px",
-                            fontWeight: "700",
-                            backgroundColor: isHosteller ? "#ede9fe" : isPG ? "#fef3c7" : "#dcfce7",
-                            color: isHosteller ? "#6d28d9" : isPG ? "#b45309" : "#15803d",
-                          }}
-                        >
-                          {isHosteller ? "Hosteller" : isPG ? "PG" : "Day Scholar"}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: "center", padding: "8px 12px", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          <button
-                            type="button"
-                            className="btn secondary"
-                            style={{
-                              width: "auto",
-                              minHeight: "32px",
-                              padding: "4px 10px",
-                              fontSize: "12px",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              borderRadius: "8px",
-                              cursor: "pointer",
-                            }}
-                            onClick={() => startEdit(student)}
-                            title={`Edit ${student.name}`}
-                          >
-                            <Edit2 size={12} />
-                            <span>Edit</span>
-                          </button>
-                          {isManagerRole && (() => {
-                            const activeReq = activeRemovalByReg.get(student.registerNumber.toUpperCase());
-                            if (activeReq && activeReq.status === "Approved") {
-                              return (
-                                <button
-                                  type="button"
-                                  className="btn primary"
-                                  disabled={executingRequestId === activeReq.request_id}
-                                  style={{
-                                    width: "auto",
-                                    minHeight: "32px",
-                                    padding: "4px 10px",
-                                    fontSize: "12px",
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "4px",
-                                    borderRadius: "8px",
-                                    backgroundColor: "#dc2626",
-                                    borderColor: "#dc2626",
-                                    cursor: "pointer",
-                                  }}
-                                  onClick={() => handleExecuteApprovedRequest(activeReq)}
-                                  title="Admin approved — click to remove student"
-                                >
-                                  <Trash2 size={12} />
-                                  <span>{executingRequestId === activeReq.request_id ? "..." : "Confirm Remove"}</span>
-                                </button>
-                              );
-                            }
-                            if (activeReq) {
-                              return (
-                                <span
-                                  style={{
-                                    fontSize: "11px",
-                                    fontWeight: 700,
-                                    color: "#b45309",
-                                    backgroundColor: "#fef3c7",
-                                    padding: "4px 8px",
-                                    borderRadius: "8px",
-                                  }}
-                                  title={`Removal request ${activeReq.request_id} is awaiting Admin approval`}
-                                >
-                                  Pending
-                                </span>
-                              );
-                            }
-                            return (
+                          <td style={{ textAlign: "center", padding: "8px 12px", color: "#64748b", fontWeight: "600", fontSize: "12px" }}>
+                            {idx + 1}
+                          </td>
+                          <td style={{ textAlign: "center", padding: "8px 12px" }}>
+                            {student.photo ? (
+                              <img
+                                src={student.photo}
+                                alt={student.name}
+                                className={getPhotoDeviationClass({
+                                  accommodationType: student.accommodationType,
+                                  transportationType: student.transportationType,
+                                  routeNumber: student.routeNumber,
+                                })}
+                                style={{
+                                  width: "36px",
+                                  height: "36px",
+                                  borderRadius: "50%",
+                                  objectFit: "cover",
+                                  display: "inline-block",
+                                }}
+                                onError={e => {
+                                  (e.target as HTMLElement).style.display = "none";
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className={getPhotoDeviationClass({
+                                  accommodationType: student.accommodationType,
+                                  transportationType: student.transportationType,
+                                  routeNumber: student.routeNumber,
+                                })}
+                                style={{
+                                  width: "36px",
+                                  height: "36px",
+                                  borderRadius: "50%",
+                                  backgroundColor: "#e0e7ff",
+                                  color: "#3730a3",
+                                  fontWeight: "700",
+                                  fontSize: "12px",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                }}
+                              >
+                                {student.initials || student.name.slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
+                            <strong style={{ color: "#0f172a", fontSize: "13px" }}>{student.name}</strong>
+                          </td>
+                          <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
+                            <code
+                              style={{
+                                fontSize: "12px",
+                                fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                                backgroundColor: "#f1f5f9",
+                                color: "#1e293b",
+                                padding: "3px 6px",
+                                borderRadius: "4px",
+                                fontWeight: "600",
+                              }}
+                            >
+                              {student.registerNumber}
+                            </code>
+                          </td>
+                          <td style={{ padding: "8px 12px", whiteSpace: "nowrap", color: "#334155", fontWeight: "500" }}>
+                            {student.department}
+                          </td>
+                          <td style={{ padding: "8px 12px", whiteSpace: "nowrap", color: "#475569", fontWeight: "600" }}>
+                            {displayYear}
+                          </td>
+                          <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
+                            <span
+                              style={{
+                                backgroundColor: "#f1f5f9",
+                                color: "#334155",
+                                padding: "2px 8px",
+                                borderRadius: "6px",
+                                fontSize: "12px",
+                                fontWeight: "600",
+                              }}
+                            >
+                              {classSec}
+                            </span>
+                          </td>
+                          <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "3px 8px",
+                                borderRadius: "12px",
+                                fontSize: "11px",
+                                fontWeight: "700",
+                                backgroundColor: isHosteller ? "#ede9fe" : isPG ? "#fef3c7" : "#dcfce7",
+                                color: isHosteller ? "#6d28d9" : isPG ? "#b45309" : "#15803d",
+                              }}
+                            >
+                              {isHosteller ? "Hosteller" : isPG ? "PG" : "Day Scholar"}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: "center", padding: "8px 12px", whiteSpace: "nowrap" }}>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
                               <button
                                 type="button"
                                 className="btn secondary"
@@ -2155,566 +2179,635 @@ export function ManagerStudentDirectory({
                                   alignItems: "center",
                                   gap: "4px",
                                   borderRadius: "8px",
-                                  color: "#b91c1c",
-                                  borderColor: "#fecaca",
-                                  backgroundColor: "#fef2f2",
                                   cursor: "pointer",
                                 }}
-                                onClick={() => {
-                                  setRemovingStudent(student);
-                                  setRemoveReason("");
-                                  setRemoveError(null);
-                                }}
-                                title={`Request removal of ${student.name}`}
+                                onClick={() => startEdit(student)}
+                                title={`Edit ${student.name}`}
                               >
-                                <Trash2 size={12} />
-                                <span>Remove</span>
+                                <Edit2 size={12} />
+                                <span>Edit</span>
                               </button>
-                            );
-                          })()}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                              {isManagerRole && (() => {
+                                const activeReq = activeRemovalByReg.get(student.registerNumber.toUpperCase());
+                                if (activeReq && activeReq.status === "Approved") {
+                                  return (
+                                    <button
+                                      type="button"
+                                      className="btn primary"
+                                      disabled={executingRequestId === activeReq.request_id}
+                                      style={{
+                                        width: "auto",
+                                        minHeight: "32px",
+                                        padding: "4px 10px",
+                                        fontSize: "12px",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "4px",
+                                        borderRadius: "8px",
+                                        backgroundColor: "#dc2626",
+                                        borderColor: "#dc2626",
+                                        cursor: "pointer",
+                                      }}
+                                      onClick={() => handleExecuteApprovedRequest(activeReq)}
+                                      title="Admin approved — click to remove student"
+                                    >
+                                      <Trash2 size={12} />
+                                      <span>{executingRequestId === activeReq.request_id ? "..." : "Confirm Remove"}</span>
+                                    </button>
+                                  );
+                                }
+                                if (activeReq) {
+                                  return (
+                                    <span
+                                      style={{
+                                        fontSize: "11px",
+                                        fontWeight: 700,
+                                        color: "#b45309",
+                                        backgroundColor: "#fef3c7",
+                                        padding: "4px 8px",
+                                        borderRadius: "8px",
+                                      }}
+                                      title={`Removal request ${activeReq.request_id} is awaiting Admin approval`}
+                                    >
+                                      Pending
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    className="btn secondary"
+                                    style={{
+                                      width: "auto",
+                                      minHeight: "32px",
+                                      padding: "4px 10px",
+                                      fontSize: "12px",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                      borderRadius: "8px",
+                                      color: "#b91c1c",
+                                      borderColor: "#fecaca",
+                                      backgroundColor: "#fef2f2",
+                                      cursor: "pointer",
+                                    }}
+                                    onClick={() => {
+                                      setRemovingStudent(student);
+                                      setRemoveReason("");
+                                      setRemoveError(null);
+                                    }}
+                                    title={`Request removal of ${student.name}`}
+                                  >
+                                    <Trash2 size={12} />
+                                    <span>Remove</span>
+                                  </button>
+                                );
+                              })()}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
 
-        {/* EDIT STUDENT MODAL WITH ADMIN PERMISSION ENFORCEMENT */}
-        {editingStudent && draft && (
-          <div className="audit-modal-overlay" onClick={() => setEditingStudent(null)}>
-            <div className="audit-modal-content manager-edit-student-modal" onClick={e => e.stopPropagation()}>
-              <div className="audit-modal-head">
-                <div>
-                  <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>EDIT STUDENT</span>
-                  <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>{draft.name} ({draft.registerNumber})</h2>
-                </div>
-                <button onClick={() => setEditingStudent(null)} className="icon-btn">
-                  <X size={18} />
-                </button>
+      {/* EDIT STUDENT MODAL WITH ADMIN PERMISSION ENFORCEMENT */}
+      {editingStudent && draft && (
+        <div className="audit-modal-overlay" onClick={() => setEditingStudent(null)}>
+          <div className="audit-modal-content manager-edit-student-modal" onClick={e => e.stopPropagation()}>
+            <div className="audit-modal-head">
+              <div>
+                <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>EDIT STUDENT</span>
+                <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>{draft.name} ({draft.registerNumber})</h2>
+              </div>
+              <button onClick={() => setEditingStudent(null)} className="icon-btn">
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="form-stack guard-form manager-edit-form-grid">
+              <label className="field">
+                <span>
+                  Full Name
+                  {!permissions.name && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
+                </span>
+                <input
+                  disabled={!permissions.name}
+                  className={!permissions.name ? "locked-input" : ""}
+                  value={draft.name}
+                  onChange={e => setDraft({ ...draft, name: e.target.value })}
+                />
+              </label>
+
+              <label className="field">
+                <span>Register Number (Permanent)</span>
+                <input readOnly value={draft.registerNumber} className="locked-input" />
+              </label>
+
+              <label className="field">
+                <span>
+                  Department
+                  {!permissions.department && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
+                </span>
+                <input
+                  disabled={!permissions.department}
+                  className={!permissions.department ? "locked-input" : ""}
+                  value={draft.department}
+                  onChange={e => setDraft({ ...draft, department: e.target.value })}
+                />
+              </label>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                <label className="field">
+                  <span>
+                    Year
+                    {!permissions.year && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <select
+                    disabled={!permissions.year}
+                    className={!permissions.year ? "locked-input" : ""}
+                    value={draft.year}
+                    onChange={e => setDraft({ ...draft, year: e.target.value })}
+                  >
+                    <option value="I">I Year</option>
+                    <option value="II">II Year</option>
+                    <option value="III">III Year</option>
+                    <option value="IV">IV Year</option>
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span>
+                    Section
+                    {!permissions.section && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={!permissions.section}
+                    className={!permissions.section ? "locked-input" : ""}
+                    value={draft.section || "C"}
+                    onChange={e => setDraft({ ...draft, section: e.target.value })}
+                  />
+                </label>
               </div>
 
-              <form onSubmit={handleSaveEdit} className="form-stack guard-form manager-edit-form-grid">
-                <label className="field">
-                  <span>
-                    Full Name
-                    {!permissions.name && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
-                  </span>
-                  <input
-                    disabled={!permissions.name}
-                    className={!permissions.name ? "locked-input" : ""}
-                    value={draft.name}
-                    onChange={e => setDraft({ ...draft, name: e.target.value })}
-                  />
-                </label>
+              <label className="field">
+                <span>
+                  Batch
+                  {!permissions.batch && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
+                </span>
+                <input
+                  disabled={!permissions.batch}
+                  className={!permissions.batch ? "locked-input" : ""}
+                  value={draft.batch || ""}
+                  onChange={e => setDraft({ ...draft, batch: e.target.value })}
+                  placeholder="e.g. 2024-2028"
+                />
+              </label>
 
-                <label className="field">
-                  <span>Register Number (Permanent)</span>
-                  <input readOnly value={draft.registerNumber} className="locked-input" />
-                </label>
+              <label className="field">
+                <span>
+                  Accommodation Type
+                  {!permissions.accommodationType && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
+                </span>
+                <select
+                  disabled={!permissions.accommodationType}
+                  className={!permissions.accommodationType ? "locked-input" : ""}
+                  value={draft.accommodationType}
+                  onChange={e => setDraft({ ...draft, accommodationType: e.target.value as "Day Scholar" | "Hosteller" })}
+                >
+                  <option value="Day Scholar">Day Scholar</option>
+                  <option value="Hosteller">Hosteller</option>
+                </select>
+              </label>
 
-                <label className="field">
-                  <span>
-                    Department
-                    {!permissions.department && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
-                  </span>
-                  <input
-                    disabled={!permissions.department}
-                    className={!permissions.department ? "locked-input" : ""}
-                    value={draft.department}
-                    onChange={e => setDraft({ ...draft, department: e.target.value })}
-                  />
-                </label>
-
+              {draft.accommodationType === "Hosteller" && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
                   <label className="field">
                     <span>
-                      Year
-                      {!permissions.year && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                      Hostel Name
+                      {!permissions.hostelName && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                    </span>
+                    <input
+                      disabled={!permissions.hostelName}
+                      className={!permissions.hostelName ? "locked-input" : ""}
+                      value={draft.hostelName || ""}
+                      onChange={e => setDraft({ ...draft, hostelName: e.target.value })}
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>
+                      Room Number
+                      {!permissions.roomNumber && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                    </span>
+                    <input
+                      disabled={!permissions.roomNumber}
+                      className={!permissions.roomNumber ? "locked-input" : ""}
+                      value={draft.roomNumber || ""}
+                      onChange={e => setDraft({ ...draft, roomNumber: e.target.value })}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {draft.accommodationType === "Day Scholar" && (
+                <>
+                  <label className="field">
+                    <span>
+                      Mode of Transport
+                      {!permissions.transportationType && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
                     </span>
                     <select
-                      disabled={!permissions.year}
-                      className={!permissions.year ? "locked-input" : ""}
-                      value={draft.year}
-                      onChange={e => setDraft({ ...draft, year: e.target.value })}
+                      disabled={!permissions.transportationType}
+                      className={!permissions.transportationType ? "locked-input" : ""}
+                      value={draft.transportationType || "Own Vehicle"}
+                      onChange={e => setDraft({ ...draft, transportationType: e.target.value as "Own Vehicle" | "College Bus" })}
                     >
-                      <option value="I">I Year</option>
-                      <option value="II">II Year</option>
-                      <option value="III">III Year</option>
-                      <option value="IV">IV Year</option>
+                      <option value="Own Vehicle">Own Vehicle</option>
+                      <option value="College Bus">College Bus</option>
                     </select>
                   </label>
 
                   <label className="field">
                     <span>
-                      Section
-                      {!permissions.section && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                      Location (Residential Area)
+                      {!permissions.residentialLocation && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
                     </span>
                     <input
-                      disabled={!permissions.section}
-                      className={!permissions.section ? "locked-input" : ""}
-                      value={draft.section || "C"}
-                      onChange={e => setDraft({ ...draft, section: e.target.value })}
+                      disabled={!permissions.residentialLocation}
+                      className={!permissions.residentialLocation ? "locked-input" : ""}
+                      value={draft.residentialLocation || draft.location || ""}
+                      onChange={e => setDraft({ ...draft, residentialLocation: e.target.value, location: e.target.value })}
                     />
                   </label>
+
+                  {(draft.transportationType || "Own Vehicle") === "College Bus" ? (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                      <label className="field">
+                        <span>
+                          Bus Route Number
+                          {!permissions.routeNumber && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                        </span>
+                        <input
+                          disabled={!permissions.routeNumber}
+                          className={!permissions.routeNumber ? "locked-input" : ""}
+                          value={draft.routeNumber || ""}
+                          onChange={e => setDraft({ ...draft, routeNumber: e.target.value })}
+                          placeholder="e.g. Route M-14"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>
+                          Boarding Point
+                          {!permissions.boardingPoint && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                        </span>
+                        <input
+                          disabled={!permissions.boardingPoint}
+                          className={!permissions.boardingPoint ? "locked-input" : ""}
+                          value={draft.boardingPoint || ""}
+                          onChange={e => setDraft({ ...draft, boardingPoint: e.target.value })}
+                          placeholder="e.g. Trichy Junction"
+                        />
+                      </label>
+                    </div>
+                  ) : null}
+                </>
+              )}
+
+              <label className="field form-span-full" style={{ marginTop: "4px" }}>
+                <span>Local Address</span>
+                <textarea
+                  rows={2}
+                  value={draft.localAddress || ""}
+                  onChange={e => {
+                    const nextLocal = e.target.value;
+                    setDraft({
+                      ...draft,
+                      localAddress: nextLocal,
+                      ...(editSameAsLocal ? { permanentAddress: nextLocal } : {}),
+                    });
+                  }}
+                  placeholder="Enter local address"
+                />
+              </label>
+
+              <div className="field form-span-full" style={{ marginTop: "4px" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                  <span>Permanent Address</span>
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      fontSize: "11.5px",
+                      fontWeight: "600",
+                      color: "#2563eb",
+                      cursor: "pointer",
+                      textTransform: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      className="same-address-checkbox"
+                      checked={editSameAsLocal}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setEditSameAsLocal(checked);
+                        if (checked) {
+                          setDraft({ ...draft, permanentAddress: draft.localAddress || "" });
+                        }
+                      }}
+                    />
+                    Same as Local Address
+                  </label>
+                </div>
+                <textarea
+                  rows={2}
+                  value={editSameAsLocal ? draft.localAddress || "" : draft.permanentAddress || ""}
+                  onChange={e => {
+                    setEditSameAsLocal(false);
+                    setDraft({ ...draft, permanentAddress: e.target.value });
+                  }}
+                  placeholder="Enter permanent address"
+                />
+              </div>
+
+              <label className="field form-span-full" style={{ marginTop: "4px" }}>
+                <span>Comment / Reason for Edit <b>*</b></span>
+                <textarea
+                  rows={2}
+                  value={editComment}
+                  onChange={e => {
+                    setEditComment(e.target.value);
+                    if (e.target.value.trim()) setCommentError("");
+                  }}
+                  placeholder="Enter the reason or comment for modifying this student's details..."
+                />
+                {commentError && <small className="field-error">{commentError}</small>}
+              </label>
+
+              <div className="form-span-full" style={{ display: "flex", gap: "10px", marginTop: "8px", justifyContent: "flex-end" }}>
+                <button type="button" className="btn secondary" style={{ width: "auto", padding: "0 18px" }} onClick={() => setEditingStudent(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn primary" style={{ width: "auto", padding: "0 20px" }}>
+                  Save Student Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* REQUEST STUDENT REMOVAL MODAL */}
+      {removingStudent && (
+        <div className="audit-modal-overlay" onClick={() => { if (!isSubmittingRemove) setRemovingStudent(null); }}>
+          <div className="audit-modal-content request-modal-content" onClick={e => e.stopPropagation()}>
+            <div className="audit-modal-head">
+              <div>
+                <span style={{ fontSize: "11px", color: "#dc2626", fontWeight: "700", letterSpacing: "0.5px" }}>ADMIN APPROVAL REQUIRED</span>
+                <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>Request Student Removal</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => { if (!isSubmittingRemove) setRemovingStudent(null); }}
+                className="icon-btn"
+                disabled={isSubmittingRemove}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitRemoveRequest} className="form-stack guard-form" style={{ padding: "4px 0" }}>
+              <div style={{
+                backgroundColor: "#fef2f2",
+                border: "1px solid #fecaca",
+                borderRadius: "8px",
+                padding: "10px 12px",
+                fontSize: "12.5px",
+                color: "#7f1d1d",
+                lineHeight: 1.5,
+              }}>
+                <div><strong>Student:</strong> {removingStudent.name} ({removingStudent.registerNumber})</div>
+                <div><strong>Department:</strong> {removingStudent.department} · {normalizeYear(removingStudent.year)}</div>
+                <div style={{ marginTop: "4px", fontSize: "11.5px" }}>
+                  The student will <strong>not</strong> be removed until Super admin approves this request.
+                </div>
+              </div>
+              <label className="field" style={{ marginTop: "6px" }}>
+                <span>Reason for Removal <b>*</b></span>
+                <textarea
+                  rows={4}
+                  maxLength={500}
+                  required
+                  value={removeReason}
+                  disabled={isSubmittingRemove}
+                  onChange={e => {
+                    setRemoveReason(e.target.value);
+                    if (removeError) setRemoveError(null);
+                  }}
+                  placeholder="Enter the reason for requesting removal (e.g. Discontinued, Transferred, Graduated)..."
+                />
+              </label>
+              {removeError && (
+                <div style={{
+                  backgroundColor: "#fef2f2",
+                  color: "#b91c1c",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  fontSize: "12px",
+                  border: "1px solid #fecaca",
+                }}>
+                  {removeError}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: "10px", marginTop: "12px", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ width: "auto", padding: "0 18px" }}
+                  disabled={isSubmittingRemove}
+                  onClick={() => setRemovingStudent(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn primary"
+                  disabled={isSubmittingRemove || !removeReason.trim()}
+                  style={{
+                    width: "auto",
+                    padding: "0 20px",
+                    backgroundColor: "#dc2626",
+                    borderColor: "#dc2626",
+                  }}
+                >
+                  {isSubmittingRemove ? "Sending Request..." : "Send Removal Request"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* SEND REQUEST TO ADMIN POPUP MODAL */}
+      {showSendRequest && (
+        <div className="audit-modal-overlay" onClick={() => { if (!isSending) setShowSendRequest(false); }}>
+          <div className="audit-modal-content request-modal-content" onClick={e => e.stopPropagation()}>
+            <div className="audit-modal-head">
+              <div>
+                <span style={{ fontSize: "11px", color: "#3b82f6", fontWeight: "700", letterSpacing: "0.5px" }}>MANAGER TO ADMIN</span>
+                <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>Send Request to Admin</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => { if (!isSending) setShowSendRequest(false); }}
+                className="icon-btn"
+                disabled={isSending}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {requestSuccess ? (
+              <div className="request-success-box" style={{ padding: "16px", textAlign: "center" }}>
+                <div style={{
+                  width: "48px",
+                  height: "48px",
+                  borderRadius: "50%",
+                  backgroundColor: "#ecfdf5",
+                  color: "#059669",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  margin: "0 auto 12px auto"
+                }}>
+                  <CheckCircle2 size={28} />
+                </div>
+                <h3 style={{ fontSize: "15px", fontWeight: "600", color: "#0f172a", marginBottom: "6px" }}>
+                  Request Sent Successfully
+                </h3>
+                <p style={{ fontSize: "13px", color: "#475569", lineHeight: "1.5", margin: "0 0 16px 0" }}>
+                  {requestSuccess}
+                </p>
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ width: "100%", justifyContent: "center" }}
+                  onClick={() => {
+                    setShowSendRequest(false);
+                    setRequestSuccess(null);
+                  }}
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSendRequest} className="form-stack guard-form" style={{ padding: "4px 0" }}>
+                <div className="request-sender-preview" style={{
+                  backgroundColor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "8px",
+                  padding: "10px 12px",
+                  marginBottom: "10px",
+                  fontSize: "12px",
+                  color: "#475569"
+                }}>
+                  <div><strong>From:</strong> {editorName} ({editorRole})</div>
+                  <div><strong>Institution:</strong> {DEFAULT_INSTITUTION}</div>
                 </div>
 
                 <label className="field">
-                  <span>
-                    Batch
-                    {!permissions.batch && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
-                  </span>
-                  <input
-                    disabled={!permissions.batch}
-                    className={!permissions.batch ? "locked-input" : ""}
-                    value={draft.batch || ""}
-                    onChange={e => setDraft({ ...draft, batch: e.target.value })}
-                    placeholder="e.g. 2024-2028"
-                  />
-                </label>
-
-                <label className="field">
-                  <span>
-                    Accommodation Type
-                    {!permissions.accommodationType && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
-                  </span>
+                  <span>Subject <b>*</b></span>
                   <select
-                    disabled={!permissions.accommodationType}
-                    className={!permissions.accommodationType ? "locked-input" : ""}
-                    value={draft.accommodationType}
-                    onChange={e => setDraft({ ...draft, accommodationType: e.target.value as "Day Scholar" | "Hosteller" })}
+                    value={requestSubject}
+                    onChange={e => {
+                      setRequestSubject(e.target.value);
+                      if (requestError) setRequestError(null);
+                    }}
+                    disabled={isSending}
+                    required
                   >
-                    <option value="Day Scholar">Day Scholar</option>
-                    <option value="Hosteller">Hosteller</option>
+                    <option value="">-- Select Request Subject --</option>
+                    {MANAGER_REQUEST_SUBJECTS.map(subj => (
+                      <option key={subj} value={subj}>{subj}</option>
+                    ))}
                   </select>
                 </label>
 
-                {draft.accommodationType === "Hosteller" && (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                    <label className="field">
-                      <span>
-                        Hostel Name
-                        {!permissions.hostelName && <span className="lock-tag"><Lock size={12} /> Locked</span>}
-                      </span>
-                      <input
-                        disabled={!permissions.hostelName}
-                        className={!permissions.hostelName ? "locked-input" : ""}
-                        value={draft.hostelName || ""}
-                        onChange={e => setDraft({ ...draft, hostelName: e.target.value })}
-                      />
-                    </label>
-
-                    <label className="field">
-                      <span>
-                        Room Number
-                        {!permissions.roomNumber && <span className="lock-tag"><Lock size={12} /> Locked</span>}
-                      </span>
-                      <input
-                        disabled={!permissions.roomNumber}
-                        className={!permissions.roomNumber ? "locked-input" : ""}
-                        value={draft.roomNumber || ""}
-                        onChange={e => setDraft({ ...draft, roomNumber: e.target.value })}
-                      />
-                    </label>
-                  </div>
-                )}
-
-                {draft.accommodationType === "Day Scholar" && (
-                  <>
-                    <label className="field">
-                      <span>
-                        Mode of Transport
-                        {!permissions.transportationType && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
-                      </span>
-                      <select
-                        disabled={!permissions.transportationType}
-                        className={!permissions.transportationType ? "locked-input" : ""}
-                        value={draft.transportationType || "Own Vehicle"}
-                        onChange={e => setDraft({ ...draft, transportationType: e.target.value as "Own Vehicle" | "College Bus" })}
-                      >
-                        <option value="Own Vehicle">Own Vehicle</option>
-                        <option value="College Bus">College Bus</option>
-                      </select>
-                    </label>
-
-                    <label className="field">
-                      <span>
-                        Location (Residential Area)
-                        {!permissions.residentialLocation && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
-                      </span>
-                      <input
-                        disabled={!permissions.residentialLocation}
-                        className={!permissions.residentialLocation ? "locked-input" : ""}
-                        value={draft.residentialLocation || draft.location || ""}
-                        onChange={e => setDraft({ ...draft, residentialLocation: e.target.value, location: e.target.value })}
-                      />
-                    </label>
-
-                    {(draft.transportationType || "Own Vehicle") === "College Bus" ? (
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                        <label className="field">
-                          <span>
-                            Bus Route Number
-                            {!permissions.routeNumber && <span className="lock-tag"><Lock size={12} /> Locked</span>}
-                          </span>
-                          <input
-                            disabled={!permissions.routeNumber}
-                            className={!permissions.routeNumber ? "locked-input" : ""}
-                            value={draft.routeNumber || ""}
-                            onChange={e => setDraft({ ...draft, routeNumber: e.target.value })}
-                            placeholder="e.g. Route M-14"
-                          />
-                        </label>
-                        <label className="field">
-                          <span>
-                            Boarding Point
-                            {!permissions.boardingPoint && <span className="lock-tag"><Lock size={12} /> Locked</span>}
-                          </span>
-                          <input
-                            disabled={!permissions.boardingPoint}
-                            className={!permissions.boardingPoint ? "locked-input" : ""}
-                            value={draft.boardingPoint || ""}
-                            onChange={e => setDraft({ ...draft, boardingPoint: e.target.value })}
-                            placeholder="e.g. Trichy Junction"
-                          />
-                        </label>
-                      </div>
-                    ) : null}
-                  </>
-                )}
-
-                <label className="field form-span-full" style={{ marginTop: "4px" }}>
-                  <span>Local Address</span>
-                  <textarea
-                    rows={2}
-                    value={draft.localAddress || ""}
-                    onChange={e => {
-                      const nextLocal = e.target.value;
-                      setDraft({
-                        ...draft,
-                        localAddress: nextLocal,
-                        ...(editSameAsLocal ? { permanentAddress: nextLocal } : {}),
-                      });
-                    }}
-                    placeholder="Enter local address"
-                  />
-                </label>
-
-                <div className="field form-span-full" style={{ marginTop: "4px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
-                    <span>Permanent Address</span>
-                    <label
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        fontSize: "11.5px",
-                        fontWeight: "600",
-                        color: "#2563eb",
-                        cursor: "pointer",
-                        textTransform: "none",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        className="same-address-checkbox"
-                        checked={editSameAsLocal}
-                        onChange={e => {
-                          const checked = e.target.checked;
-                          setEditSameAsLocal(checked);
-                          if (checked) {
-                            setDraft({ ...draft, permanentAddress: draft.localAddress || "" });
-                          }
-                        }}
-                      />
-                      Same as Local Address
-                    </label>
+                <label className="field" style={{ marginTop: "8px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Query / Message <b>*</b></span>
+                    <span className="char-counter" style={{
+                      fontSize: "11px",
+                      fontWeight: "600",
+                      color: requestMessage.length > 500 ? "#dc2626" : requestMessage.length > 450 ? "#d97706" : "#64748b"
+                    }}>
+                      {500 - requestMessage.length} characters left ({requestMessage.length}/500)
+                    </span>
                   </div>
                   <textarea
-                    rows={2}
-                    value={editSameAsLocal ? draft.localAddress || "" : draft.permanentAddress || ""}
-                    onChange={e => {
-                      setEditSameAsLocal(false);
-                      setDraft({ ...draft, permanentAddress: e.target.value });
-                    }}
-                    placeholder="Enter permanent address"
-                  />
-                </div>
-
-                <label className="field form-span-full" style={{ marginTop: "4px" }}>
-                  <span>Comment / Reason for Edit <b>*</b></span>
-                  <textarea
-                    rows={2}
-                    value={editComment}
-                    onChange={e => {
-                      setEditComment(e.target.value);
-                      if (e.target.value.trim()) setCommentError("");
-                    }}
-                    placeholder="Enter the reason or comment for modifying this student's details..."
-                  />
-                  {commentError && <small className="field-error">{commentError}</small>}
-                </label>
-
-                <div className="form-span-full" style={{ display: "flex", gap: "10px", marginTop: "8px", justifyContent: "flex-end" }}>
-                  <button type="button" className="btn secondary" style={{ width: "auto", padding: "0 18px" }} onClick={() => setEditingStudent(null)}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn primary" style={{ width: "auto", padding: "0 20px" }}>
-                    Save Student Changes
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* REQUEST STUDENT REMOVAL MODAL */}
-        {removingStudent && (
-          <div className="audit-modal-overlay" onClick={() => { if (!isSubmittingRemove) setRemovingStudent(null); }}>
-            <div className="audit-modal-content request-modal-content" onClick={e => e.stopPropagation()}>
-              <div className="audit-modal-head">
-                <div>
-                  <span style={{ fontSize: "11px", color: "#dc2626", fontWeight: "700", letterSpacing: "0.5px" }}>ADMIN APPROVAL REQUIRED</span>
-                  <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>Request Student Removal</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { if (!isSubmittingRemove) setRemovingStudent(null); }}
-                  className="icon-btn"
-                  disabled={isSubmittingRemove}
-                  aria-label="Close"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <form onSubmit={handleSubmitRemoveRequest} className="form-stack guard-form" style={{ padding: "4px 0" }}>
-                <div style={{
-                  backgroundColor: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  borderRadius: "8px",
-                  padding: "10px 12px",
-                  fontSize: "12.5px",
-                  color: "#7f1d1d",
-                  lineHeight: 1.5,
-                }}>
-                  <div><strong>Student:</strong> {removingStudent.name} ({removingStudent.registerNumber})</div>
-                  <div><strong>Department:</strong> {removingStudent.department} · {normalizeYear(removingStudent.year)}</div>
-                  <div style={{ marginTop: "4px", fontSize: "11.5px" }}>
-                    The student will <strong>not</strong> be removed until Super admin approves this request.
-                  </div>
-                </div>
-                <label className="field" style={{ marginTop: "6px" }}>
-                  <span>Reason for Removal <b>*</b></span>
-                  <textarea
-                    rows={4}
+                    rows={5}
                     maxLength={500}
-                    required
-                    value={removeReason}
-                    disabled={isSubmittingRemove}
+                    value={requestMessage}
+                    disabled={isSending}
                     onChange={e => {
-                      setRemoveReason(e.target.value);
-                      if (removeError) setRemoveError(null);
+                      setRequestMessage(e.target.value);
+                      if (requestError) setRequestError(null);
                     }}
-                    placeholder="Enter the reason for requesting removal (e.g. Discontinued, Transferred, Graduated)..."
+                    placeholder="Type your request or message to Admin (maximum 500 characters)..."
+                    required
                   />
                 </label>
-                {removeError && (
+
+                {requestError && (
                   <div style={{
                     backgroundColor: "#fef2f2",
                     color: "#b91c1c",
                     padding: "8px 12px",
                     borderRadius: "6px",
                     fontSize: "12px",
-                    border: "1px solid #fecaca",
+                    marginTop: "6px",
+                    border: "1px solid #fecaca"
                   }}>
-                    {removeError}
+                    {requestError}
                   </div>
                 )}
-                <div style={{ display: "flex", gap: "10px", marginTop: "12px", justifyContent: "flex-end" }}>
+
+                <div style={{ display: "flex", gap: "10px", marginTop: "14px", justifyContent: "flex-end" }}>
                   <button
                     type="button"
                     className="btn secondary"
-                    style={{ width: "auto", padding: "0 18px" }}
-                    disabled={isSubmittingRemove}
-                    onClick={() => setRemovingStudent(null)}
+                    onClick={() => {
+                      setShowSendRequest(false);
+                      setRequestError(null);
+                    }}
+                    disabled={isSending}
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     className="btn primary"
-                    disabled={isSubmittingRemove || !removeReason.trim()}
-                    style={{
-                      width: "auto",
-                      padding: "0 20px",
-                      backgroundColor: "#dc2626",
-                      borderColor: "#dc2626",
-                    }}
+                    disabled={isSending || !requestSubject || !requestMessage.trim()}
+                    style={{ display: "flex", alignItems: "center", gap: "6px" }}
                   >
-                    {isSubmittingRemove ? "Sending Request..." : "Send Removal Request"}
+                    <Send size={15} />
+                    {isSending ? "Sending Request..." : "Send Request"}
                   </button>
                 </div>
               </form>
-            </div>
+            )}
           </div>
-        )}
-
-        {/* SEND REQUEST TO ADMIN POPUP MODAL */}
-        {showSendRequest && (
-          <div className="audit-modal-overlay" onClick={() => { if (!isSending) setShowSendRequest(false); }}>
-            <div className="audit-modal-content request-modal-content" onClick={e => e.stopPropagation()}>
-              <div className="audit-modal-head">
-                <div>
-                  <span style={{ fontSize: "11px", color: "#3b82f6", fontWeight: "700", letterSpacing: "0.5px" }}>MANAGER TO ADMIN</span>
-                  <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>Send Request to Admin</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { if (!isSending) setShowSendRequest(false); }}
-                  className="icon-btn"
-                  disabled={isSending}
-                  aria-label="Close"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {requestSuccess ? (
-                <div className="request-success-box" style={{ padding: "16px", textAlign: "center" }}>
-                  <div style={{
-                    width: "48px",
-                    height: "48px",
-                    borderRadius: "50%",
-                    backgroundColor: "#ecfdf5",
-                    color: "#059669",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    margin: "0 auto 12px auto"
-                  }}>
-                    <CheckCircle2 size={28} />
-                  </div>
-                  <h3 style={{ fontSize: "15px", fontWeight: "600", color: "#0f172a", marginBottom: "6px" }}>
-                    Request Sent Successfully
-                  </h3>
-                  <p style={{ fontSize: "13px", color: "#475569", lineHeight: "1.5", margin: "0 0 16px 0" }}>
-                    {requestSuccess}
-                  </p>
-                  <button
-                    type="button"
-                    className="btn primary"
-                    style={{ width: "100%", justifyContent: "center" }}
-                    onClick={() => {
-                      setShowSendRequest(false);
-                      setRequestSuccess(null);
-                    }}
-                  >
-                    Done
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleSendRequest} className="form-stack guard-form" style={{ padding: "4px 0" }}>
-                  <div className="request-sender-preview" style={{
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "8px",
-                    padding: "10px 12px",
-                    marginBottom: "10px",
-                    fontSize: "12px",
-                    color: "#475569"
-                  }}>
-                    <div><strong>From:</strong> {editorName} ({editorRole})</div>
-                    <div><strong>Institution:</strong> {DEFAULT_INSTITUTION}</div>
-                  </div>
-
-                  <label className="field">
-                    <span>Subject <b>*</b></span>
-                    <select
-                      value={requestSubject}
-                      onChange={e => {
-                        setRequestSubject(e.target.value);
-                        if (requestError) setRequestError(null);
-                      }}
-                      disabled={isSending}
-                      required
-                    >
-                      <option value="">-- Select Request Subject --</option>
-                      {MANAGER_REQUEST_SUBJECTS.map(subj => (
-                        <option key={subj} value={subj}>{subj}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="field" style={{ marginTop: "8px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span>Query / Message <b>*</b></span>
-                      <span className="char-counter" style={{
-                        fontSize: "11px",
-                        fontWeight: "600",
-                        color: requestMessage.length > 500 ? "#dc2626" : requestMessage.length > 450 ? "#d97706" : "#64748b"
-                      }}>
-                        {500 - requestMessage.length} characters left ({requestMessage.length}/500)
-                      </span>
-                    </div>
-                    <textarea
-                      rows={5}
-                      maxLength={500}
-                      value={requestMessage}
-                      disabled={isSending}
-                      onChange={e => {
-                        setRequestMessage(e.target.value);
-                        if (requestError) setRequestError(null);
-                      }}
-                      placeholder="Type your request or message to Admin (maximum 500 characters)..."
-                      required
-                    />
-                  </label>
-
-                  {requestError && (
-                    <div style={{
-                      backgroundColor: "#fef2f2",
-                      color: "#b91c1c",
-                      padding: "8px 12px",
-                      borderRadius: "6px",
-                      fontSize: "12px",
-                      marginTop: "6px",
-                      border: "1px solid #fecaca"
-                    }}>
-                      {requestError}
-                    </div>
-                  )}
-
-                  <div style={{ display: "flex", gap: "10px", marginTop: "14px", justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      onClick={() => {
-                        setShowSendRequest(false);
-                        setRequestError(null);
-                      }}
-                      disabled={isSending}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="btn primary"
-                      disabled={isSending || !requestSubject || !requestMessage.trim()}
-                      style={{ display: "flex", alignItems: "center", gap: "6px" }}
-                    >
-                      <Send size={15} />
-                      {isSending ? "Sending Request..." : "Send Request"}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          </div>
-        )}
+        </div>
+      )}
     </div>
   );
 }
@@ -2989,7 +3082,7 @@ export function AdminBulkStudentImport({
                 embeddedRowPhotos = imgJson.row_images;
               }
             }
-          } catch {}
+          } catch { }
         }
 
         const hasEmbeddedImages = Object.keys(embeddedRowPhotos).length > 0;
@@ -3619,8 +3712,8 @@ export function AdminBulkStudentImport({
                         {s.accommodationType === "Hosteller"
                           ? `Hostel (${s.roomNumber || "310"})`
                           : s.transportationType === "Own Vehicle"
-                          ? `Own Vehicle · ${s.residentialAddress || s.residentialLocation || s.location || "Trichy"}`
-                          : s.transportationType || "Transport"}
+                            ? `Own Vehicle · ${s.residentialAddress || s.residentialLocation || s.location || "Trichy"}`
+                            : s.transportationType || "Transport"}
                       </td>
                     </tr>
                   ))}
@@ -3735,7 +3828,7 @@ export function AuditLogsTable({
         const parsed = JSON.parse(saved);
         return { ...DEFAULT_AUDIT_VISIBLE_COLUMNS, ...parsed };
       }
-    } catch {}
+    } catch { }
     return DEFAULT_AUDIT_VISIBLE_COLUMNS;
   });
 
@@ -3744,7 +3837,7 @@ export function AuditLogsTable({
       const next = { ...prev, [col]: !prev[col] };
       try {
         localStorage.setItem("campus_secure_audit_log_columns", JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
   };
@@ -3811,7 +3904,7 @@ export function AuditLogsTable({
       scope === "institution"
         ? isManagersInstitutionLog(log.institution)
         : institutionFilter === "All institutions" ||
-          normLogInst === institutionFilter;
+        normLogInst === institutionFilter;
     return matchQuery && matchAction && matchInst;
   });
 
@@ -3893,29 +3986,8 @@ export function AuditLogsTable({
           <div>
             <strong>{filteredLogs.length}</strong> <span>audit records</span>
           </div>
-          <span>
-            {visibleOptionalCount > 0 ? "Click any row to view field differences" : "Click any row for details"}
-          </span>
+          <span>Click View on any row for full details</span>
         </div>
-
-        {hiddenColumnList.length > 0 && (
-          <div className="audit-hidden-restore-bar">
-            <span className="audit-hidden-label">Hidden fields:</span>
-            {hiddenColumnList.map(col => (
-              <button
-                key={col.key}
-                type="button"
-                className="audit-hidden-chip"
-                onClick={() => toggleColumn(col.key)}
-                aria-label={`Show ${col.label} field`}
-                title={`Show ${col.label}`}
-              >
-                <EyeOff size={12} />
-                <span>{col.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
 
         <div className="audit-table-wrap audit-logs-sticky-wrap">
           <table className="audit-table audit-logs-sticky-table">
@@ -3923,10 +3995,9 @@ export function AuditLogsTable({
               <tr>
                 <th className="sticky-col-sno">S.No</th>
                 <th className="sticky-col-action">Action</th>
-                {renderMovableHeader("editedBy", "Edited by", "audit-col-edited-by")}
-                {renderMovableHeader("actionDetails", "Action details", "audit-col-details")}
-                {renderMovableHeader("comments", "Comments", "audit-col-comments")}
+                <th className="audit-col-edited-by">Edited by</th>
                 <th className="audit-col-time">Date &amp; Time</th>
+                <th style={{ textAlign: "center" }}>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -3935,45 +4006,47 @@ export function AuditLogsTable({
                   log.action === "Student Added" || log.action === "User Created"
                     ? "add"
                     : log.action === "Student Details Updated" || log.action === "Accommodation Updated" || log.action === "User Details Updated" || log.action === "Security Assignment Updated"
-                    ? "edit"
-                    : log.action === "Bulk Students Imported"
-                    ? "bulk"
-                    : log.action === "User Status Changed"
-                    ? "user"
-                    : log.action === "Request Sent to Admin" || log.action === "Request Viewed by Admin" || log.action === "Admin Reply Sent"
-                    ? "request"
-                    : log.action === "Notification Delivered"
-                    ? "notification"
-                    : "settings";
+                      ? "edit"
+                      : log.action === "Bulk Students Imported"
+                        ? "bulk"
+                        : log.action === "User Status Changed"
+                          ? "user"
+                          : log.action === "Request Sent to Admin" || log.action === "Request Viewed by Admin" || log.action === "Admin Reply Sent"
+                            ? "request"
+                            : log.action === "Notification Delivered"
+                              ? "notification"
+                              : "settings";
 
                 const dt = formatAuditDateParts(log.timestamp, log.dateTime);
                 return (
-                  <tr key={log.id} onClick={() => setSelectedLog(log)}>
+                  <tr key={log.id} onClick={() => setSelectedLog(log)} style={{ cursor: "pointer" }}>
                     <td className="sticky-col-sno">
                       {idx + 1}
                     </td>
                     <td className="sticky-col-action">
                       <span className={`action-badge ${badgeClass}`}>{log.action}</span>
                     </td>
-                    {visibleColumns.editedBy && (
-                      <td className="audit-col-edited-by">
-                        <strong>{log.editedBy}</strong>
-                        <small style={{ color: "#64748b", display: "block" }}>{log.editorRole}</small>
-                      </td>
-                    )}
-                    {visibleColumns.actionDetails && (
-                      <td className="audit-single-line-cell audit-col-details" title={log.actionDetails}>
-                        {log.actionDetails}
-                      </td>
-                    )}
-                    {visibleColumns.comments && (
-                      <td className="audit-single-line-cell audit-col-comments" title={log.comments || "—"}>
-                        {log.comments || "—"}
-                      </td>
-                    )}
+                    <td className="audit-col-edited-by">
+                      <strong>{log.editedBy}</strong>
+                      <small style={{ color: "#64748b", display: "block" }}>{log.editorRole}</small>
+                    </td>
                     <td className="audit-col-time">
                       <strong style={{ display: "block", color: "#1e2d43" }}>{dt.date}</strong>
                       {dt.time && <small style={{ color: "#64748b", display: "block" }}>{dt.time}</small>}
+                    </td>
+                    <td style={{ textAlign: "center" }}>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ padding: "5px 12px", fontSize: "12px", width: "auto", minHeight: "unset", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px" }}
+                        onClick={e => {
+                          e.stopPropagation();
+                          setSelectedLog(log);
+                        }}
+                      >
+                        <Eye size={13} />
+                        <span>View</span>
+                      </button>
                     </td>
                   </tr>
                 );
@@ -3983,73 +4056,73 @@ export function AuditLogsTable({
         </div>
       </div>
 
-        {/* LOG DETAIL INSPECTION MODAL */}
-        {selectedLog && (
-          <div className="audit-modal-overlay" onClick={() => setSelectedLog(null)}>
-            <div className="audit-modal-content" onClick={e => e.stopPropagation()}>
-              <div className="audit-modal-head">
-                <div>
-                  <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>
-                    AUDIT RECORD · {selectedLog.id}
-                  </span>
-                  <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>{selectedLog.action}</h2>
-                </div>
-                <button onClick={() => setSelectedLog(null)} className="icon-btn">
-                  <X size={18} />
-                </button>
+      {/* LOG DETAIL INSPECTION MODAL */}
+      {selectedLog && (
+        <div className="audit-modal-overlay" onClick={() => setSelectedLog(null)}>
+          <div className="audit-modal-content" onClick={e => e.stopPropagation()}>
+            <div className="audit-modal-head">
+              <div>
+                <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>
+                  AUDIT RECORD · {selectedLog.id}
+                </span>
+                <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>{selectedLog.action}</h2>
               </div>
-
-              <section className="info-card" style={{ marginBottom: "14px" }}>
-                <dl>
-                  <div><dt>S.No</dt><dd>{filteredLogs.findIndex(l => l.id === selectedLog.id) + 1}</dd></div>
-                  {selectedLog.requestId && (
-                    <div><dt>Request ID</dt><dd><strong style={{ color: "#2563eb" }}>{selectedLog.requestId}</strong></dd></div>
-                  )}
-                  <div><dt>Date &amp; Time</dt><dd>{formatAuditDateParts(selectedLog.timestamp, selectedLog.dateTime).full}</dd></div>
-                  <div><dt>User Name</dt><dd>{selectedLog.editedBy}</dd></div>
-                  <div><dt>User Role</dt><dd>{selectedLog.editorRole}</dd></div>
-                  <div><dt>Action</dt><dd><strong>{selectedLog.action}</strong></dd></div>
-                  <div><dt>Institution</dt><dd>{selectedLog.institution}</dd></div>
-                  {selectedLog.block && <div><dt>Location Block</dt><dd>{selectedLog.block}</dd></div>}
-                  <div><dt>Description / Details</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{selectedLog.actionDetails}</dd></div>
-                  <div><dt>Comments</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{selectedLog.comments || "—"}</dd></div>
-                </dl>
-              </section>
-
-              {selectedLog.changes && selectedLog.changes.length > 0 && (
-                <div>
-                  <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#334155", margin: "10px 0 6px" }}>
-                    Field Modifications / Differences
-                  </h4>
-                  <div className="diff-table-wrap">
-                    <table className="diff-table">
-                      <thead>
-                        <tr>
-                          <th>Field</th>
-                          <th>Previous Value</th>
-                          <th>New Value</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedLog.changes.map((c, i) => (
-                          <tr key={i}>
-                            <td><strong>{c.field}</strong></td>
-                            <td><span className="diff-old">{c.oldVal}</span></td>
-                            <td><span className="diff-new">{c.newVal}</span></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              <button className="btn secondary" style={{ width: "100%", marginTop: "12px" }} onClick={() => setSelectedLog(null)}>
-                Close Audit Details
+              <button onClick={() => setSelectedLog(null)} className="icon-btn">
+                <X size={18} />
               </button>
             </div>
+
+            <section className="info-card" style={{ marginBottom: "14px" }}>
+              <dl>
+                <div><dt>S.No</dt><dd>{filteredLogs.findIndex(l => l.id === selectedLog.id) + 1}</dd></div>
+                {selectedLog.requestId && (
+                  <div><dt>Request ID</dt><dd><strong style={{ color: "#2563eb" }}>{selectedLog.requestId}</strong></dd></div>
+                )}
+                <div><dt>Date &amp; Time</dt><dd>{formatAuditDateParts(selectedLog.timestamp, selectedLog.dateTime).full}</dd></div>
+                <div><dt>User Name</dt><dd>{selectedLog.editedBy}</dd></div>
+                <div><dt>User Role</dt><dd>{selectedLog.editorRole}</dd></div>
+                <div><dt>Action</dt><dd><strong>{selectedLog.action}</strong></dd></div>
+                <div><dt>Institution</dt><dd>{selectedLog.institution}</dd></div>
+                {selectedLog.block && <div><dt>Location Block</dt><dd>{selectedLog.block}</dd></div>}
+                <div><dt>Description / Details</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{selectedLog.actionDetails}</dd></div>
+                <div><dt>Comments</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{selectedLog.comments || "—"}</dd></div>
+              </dl>
+            </section>
+
+            {selectedLog.changes && selectedLog.changes.length > 0 && (
+              <div>
+                <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#334155", margin: "10px 0 6px" }}>
+                  Field Modifications / Differences
+                </h4>
+                <div className="diff-table-wrap">
+                  <table className="diff-table">
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Previous Value</th>
+                        <th>New Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedLog.changes.map((c, i) => (
+                        <tr key={i}>
+                          <td><strong>{c.field}</strong></td>
+                          <td><span className="diff-old">{c.oldVal}</span></td>
+                          <td><span className="diff-new">{c.newVal}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <button className="btn secondary" style={{ width: "100%", marginTop: "12px" }} onClick={() => setSelectedLog(null)}>
+              Close Audit Details
+            </button>
           </div>
-        )}
+        </div>
+      )}
     </div>
   );
 }
@@ -4619,7 +4692,7 @@ export function AdminLocationsDirectory({
       const next = [...prev, trimmed];
       try {
         localStorage.setItem("campus_secure_custom_institutions", JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
   };
@@ -4629,7 +4702,7 @@ export function AdminLocationsDirectory({
       const next = { ...prev, [locId]: instName };
       try {
         localStorage.setItem("campus_secure_location_inst_overrides", JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
   };
@@ -4709,8 +4782,8 @@ export function AdminLocationsDirectory({
         const createdInst = isOther
           ? resolvedInstitution
           : normalizeInstitutionName(
-              created.institution_name || institutionNameFromId(created.institution_id),
-            );
+            created.institution_name || institutionNameFromId(created.institution_id),
+          );
         const { timestamp, dateTime } = nowLocalAuditTimestamps();
         onAddAuditLog({
           id: `AUD-LOC-ADD-${Date.now()}`,
@@ -4794,7 +4867,7 @@ export function AdminLocationsDirectory({
       if (res.ok) {
         await loadLocations();
       }
-    } catch {}
+    } catch { }
   };
 
   const resolvedLocations = useMemo(
@@ -4954,7 +5027,7 @@ export function AdminLocationsDirectory({
 
       {editingLoc && (
         <form className="admin-locations-form-card" onSubmit={handleSaveEdit}>
-            <div className="admin-locations-form-head">
+          <div className="admin-locations-form-head">
             <div>
               <h3>Edit Block / Location</h3>
               <p>Update institution assignment or availability status.</p>

@@ -943,7 +943,7 @@ export function ReportDetailModal({
         <div className="report-detail-scroll">
           <div className="report-status-bar">
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              {role === "cso" && isMisbehave && (
+              {role === "cso" && isMisbehave ? (
                 <button
                   type="button"
                   disabled={isFlagging || isSubmitting}
@@ -967,7 +967,7 @@ export function ReportDetailModal({
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "5px",
-                    padding: "4px 8px",
+                    padding: "4px 10px",
                     borderRadius: "8px",
                     border: "1px solid #991b1b",
                     background: report.is_flagged ? "#fef2f2" : "#ffffff",
@@ -982,8 +982,18 @@ export function ReportDetailModal({
                     color="#8b0000"
                     fill={report.is_flagged ? "#8b0000" : "none"}
                   />
+                  <span>{report.is_flagged ? (report.flag_label || tr("Severity", "தீவிரம்")) : tr("Severity", "தீவிரம்")}</span>
                 </button>
-              )}
+              ) : report.is_flagged ? (
+                <span
+                  className="incident-flag-badge"
+                  title={tr("Marked Severity by CSO", "CSO ஆல் தீவிரம் என கொடியிடப்பட்டது")}
+                  style={{ gap: "4px", padding: "4px 9px", fontSize: "11px", fontWeight: 800 }}
+                >
+                  <Flag size={13} color="#991b1b" fill="#991b1b" aria-hidden="true" />
+                  <span>{report.flag_label || tr("Severity", "தீவிரம்")}</span>
+                </span>
+              ) : null}
               <span className={`status ${reportStatusTone(report.status)}`}>{translateStatusText(isTamil, report.status)}</span>
             </div>
             <span className={`report-class-tag ${isMisbehave ? "misbehave" : "unauth"}`}>
@@ -1348,7 +1358,7 @@ export function ReportAlertCard({
 
   return (
     <article
-      className={`alert-card ${isMisbehave ? "misbehave-theme high" : "unauthorized-theme"} ${isClosed ? "muted" : "unread"} ${hasPhoto ? "with-intruder-photo" : ""}`}
+      className={`alert-card ${isMisbehave ? "misbehave-theme high" : "unauthorized-theme"} ${isClosed ? "muted" : "unread"} ${hasPhoto ? "with-intruder-photo" : ""}${report.is_flagged ? " flagged-severity-row" : ""}`}
       onClick={() => onOpen(report)}
       style={{ cursor: "pointer" }}
     >
@@ -1381,6 +1391,16 @@ export function ReportAlertCard({
               ? tr("MISBEHAVE", "தவறான நடத்தை")
               : tr("UNAUTHORISED", "அனுமதியற்றது")}
           </span>
+          {report.is_flagged && (
+            <span
+              className="incident-flag-badge"
+              title={tr("Marked Severity by CSO", "CSO ஆல் தீவிரம் என கொடியிடப்பட்டது")}
+              style={{ marginLeft: "auto", gap: "4px", padding: "3px 8px", fontSize: "10.5px", fontWeight: 800 }}
+            >
+              <Flag size={11} color="#991b1b" fill="#991b1b" aria-hidden="true" />
+              <span>{report.flag_label || tr("Severity", "தீவிரம்")}</span>
+            </span>
+          )}
         </div>
         <h3>{report.person_name}{report.register_number ? ` (${report.register_number})` : ""}</h3>
         <p className="report-alert-phone-row">
