@@ -46,3 +46,13 @@ class TokenPayload(BaseModel):
     sub: Optional[str] = None
     role: Optional[str] = None
     exp: Optional[int] = None
+
+
+class ForgotPasswordEmailRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+
+class ResetPasswordEmailRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    otp: str = Field(..., min_length=4, max_length=10)
+    new_password: str = Field(..., min_length=5, max_length=128)

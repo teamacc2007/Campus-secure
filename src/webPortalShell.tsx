@@ -341,28 +341,6 @@ export default function WebPortalLayout({
             </div>
           </div>
           <div className="web-topbar-actions">
-            {role === "manager" && (
-              <button
-                type="button"
-                className="web-icon-action"
-                onClick={() => {
-                  setNotifOpen(false);
-                  if (active !== "manager-students") {
-                    go("manager-students");
-                    window.setTimeout(() => triggerApprovalRequestsPanel(), 80);
-                  } else {
-                    triggerApprovalRequestsPanel();
-                  }
-                }}
-                aria-label="Approval Requests"
-                title="Approval Requests"
-              >
-                <Clock3 size={18} />
-                {approvalBadgeCount > 0 && (
-                  <b>{approvalBadgeCount > 99 ? "99+" : approvalBadgeCount}</b>
-                )}
-              </button>
-            )}
             <div className="web-notif-wrap" ref={notifRef}>
               <button
                 type="button"

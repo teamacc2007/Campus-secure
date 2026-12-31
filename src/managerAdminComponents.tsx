@@ -49,6 +49,7 @@ import {
   History,
   IdCard,
   ImagePlus,
+  Loader2,
   Lock,
   MapPin,
   MoreVertical,
@@ -1004,20 +1005,11 @@ export function ManualAddStudent({
         </div>
 
         {training && (
-          <div className="training-progress-card">
-            <Sparkles size={24} color="#3b82f6" />
-            <h3 style={{ margin: "6px 0 2px" }}>Training AI Biometric Model...</h3>
-            <p style={{ fontSize: "12px", color: "#64748b" }}>
-              {trainingStep === 1 && "Extracting 128-d face embedding vector..."}
-              {trainingStep === 2 && "Enrolling profile in SFace & YuNet gallery..."}
-              {trainingStep === 3 && "Model optimization & database sync complete!"}
-            </p>
-            <div className="training-bar-wrap">
-              <div
-                className="training-bar-fill"
-                style={{ width: trainingStep === 1 ? "35%" : trainingStep === 2 ? "75%" : "100%" }}
-              />
-            </div>
+          <div className="training-progress-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", padding: "20px 16px" }}>
+            <Loader2 size={28} color="#3b82f6" className="voice-spin" />
+            <h3 style={{ margin: "2px 0 0", fontSize: "14px" }}>
+              {needsApproval ? "Sending Request..." : "Adding Student..."}
+            </h3>
           </div>
         )}
 
@@ -1030,12 +1022,22 @@ export function ManualAddStudent({
 
         <button type="submit" className="btn primary" disabled={training} style={{ marginTop: "14px" }}>
           {needsApproval ? (
+            training ? (
+              <>
+                <Loader2 size={18} className="voice-spin" /> Sending Request...
+              </>
+            ) : (
+              <>
+                <Send size={18} /> Request Admin Approval
+              </>
+            )
+          ) : training ? (
             <>
-              <Send size={18} /> {training ? "Sending Request..." : "Request Admin Approval"}
+              <Loader2 size={18} className="voice-spin" /> Adding Student...
             </>
           ) : (
             <>
-              <ShieldCheck size={18} /> {training ? "Training Model..." : "Enroll Student"}
+              <ShieldCheck size={18} /> Enroll Student
             </>
           )}
         </button>
